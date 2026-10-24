@@ -18,7 +18,7 @@
 
 I'm a developer and AI enthusiast focused on building **agentic systems** and **automation workflows**. As a **Vibe Coder**, I love exploring cutting-edge AI platforms to build efficient, innovative, and impactful solutions.
 
-- 🔭 **Primary Focus:** **[Learnink AI](https://learnink.vercel.app/)** & **[Lembaran](https://github.com/Abelion512/notes-migrasi)**
+- 🔭 **Primary Focus:** **[Learnink AI](https://learnink.vercel.app/)** & **Lembaran**
 - 🚀 **Currently working on:** Enhancing **Learnink AI** with agentic workflows for personalized learning paths.
 - 🌱 **Learning Focus:** Cyber Security, AI & Automation, Web Development, Fintech, and Productivity.
 - ⚡ **Identity:** Vibe Coding Enthusiast & AI Experimentalist.
@@ -72,9 +72,9 @@ I have a deep interest in exploring future technologies that drive productivity:
 | Project | Description | Stack | Status |
 |:--------|:------------|:------|:-------|
 | 🎓 **[Learnink AI](https://learnink.vercel.app)** | Interactive AI Learning Platform. | `React` `Supabase` `Pyodide` | 🚀 Active |
-| 📄 **[Lembaran](https://github.com/Abelion512/notes-migrasi)** | Local-first Secure Digital Archive. | `TypeScript` `Bun` `AES-GCM` | 🛠️ In Dev |
+| 📄 **Lembaran** | Local-first Secure Digital Archive. | `TypeScript` `Bun` `AES-GCM` | 🛠️ In Dev |
 | 💰 **[Bio-Lynk](https://bio-lynk.vercel.app)** | Link on Bio | `React` `Supabase` `Tailwind` | ✅ Live |
-| 💳 **[Ab-Pay](https://github.com/Abelion512/ab-pay)** | Optimized real-time payment flow rendering. | `TypeScript` `React` | 🚧 Prototype |
+| 💳 **Ab-Pay** | Optimized real-time payment flow rendering. | `TypeScript` `React` | 🚧 Prototype |
 
 ---
 
@@ -93,12 +93,12 @@ I have a deep interest in exploring future technologies that drive productivity:
 
 <div align="center">
 
-[![Abelion512's Trophies](https://github-profile-trophy-abelion512.vercel.app/?username=Abelion512&theme=tokyonight&no-bg=true&no-frame=true&margin-w=15)](https://github.com/ryo-ma/github-profile-trophy)
+[![Abelion512's Trophies](https://github-trophies.vercel.app/?username=Abelion512&theme=tokyonight&no-bg=true&no-frame=true&margin-w=15)](https://github.com/ryo-ma/github-profile-trophy)
 
 <br/>
 
-![Abelion512's GitHub Stats](https://github-readme-stats-abelion512.vercel.app/api?username=Abelion512&show_icons=true&theme=tokyonight&hide_border=true&count_private=true&include_all_commits=true)
-![Abelion512's Top Languages](https://github-readme-stats-abelion512.vercel.app/api/top-langs/?username=Abelion512&layout=compact&theme=tokyonight&hide_border=true&langs_count=8)
+![Abelion512's GitHub Stats](https://github-readme-stats.vercel.app/api?username=Abelion512&show_icons=true&theme=tokyonight&hide_border=true&count_private=true&include_all_commits=true)
+![Abelion512's Top Languages](https://github-readme-stats.vercel.app/api/top-langs/?username=Abelion512&layout=compact&theme=tokyonight&hide_border=true&langs_count=8)
 
 <br/>
 
