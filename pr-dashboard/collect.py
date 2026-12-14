@@ -413,6 +413,7 @@ PAGE = """<!doctype html>
   footer a { color: var(--dim); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   @media (max-width: 780px) {
+    header { position: static; backdrop-filter: none; -webkit-backdrop-filter: none; }
     .wrap { padding: 0 14px; }
     header { padding: 12px 0 10px; }
     h1 { font-size: 19px; }
