@@ -1,12 +1,13 @@
 # Copy this file to .github/workflows/pr-dashboard-ping.yml in a repo whose
 # pull requests should reach the dashboard the moment something changes.
+# check_suite: completed is the moment a PR's checks finish; pull_request and
+# pull_request_review cover the rest. workflow_run is not used because GitHub
+# rejects it without explicit workflow names per repo.
 # Needs one repository secret: DASHBOARD_TOKEN (a token that can write to
 # Abelion512/Abelion512). Without it the step exits quietly.
 name: pr-dashboard ping
 
 on:
-  workflow_run:
-    types: [completed]
   check_suite:
     types: [completed]
   pull_request_review:
@@ -25,7 +26,6 @@ jobs:
     # Only PR-related signals. This also stops the ping's own runs from
     # pinging again in a loop.
     if: >-
-      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request') ||
       (github.event_name == 'check_suite' && github.event.check_suite.pull_requests[0] != null) ||
       (github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
     runs-on: ubuntu-latest
