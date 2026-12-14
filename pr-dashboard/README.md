@@ -34,3 +34,5 @@ No merge, label or ruleset changes. Read-only against every repo.
 `collect.py` walks the viewer's public repos, one GraphQL query per repo:
 open PRs, head-commit check rollup, review threads, mergeable state. No
 dependencies beyond the Python standard library.
+
+The feed carries the same fields the page shows.
