@@ -314,7 +314,7 @@ PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>Pull requests</title>
+<title>PR · Abelion512</title>
 <style>
   :root {
     --bg: #0b0b0d;
@@ -437,7 +437,7 @@ PAGE = """<!doctype html>
 <header>
   <div class="wrap">
     <div class="topline">
-      <h1>Pull requests</h1>
+      <h1>Daftar PR</h1>
       <span class="stamp" id="stamp"></span>
     </div>
     <div class="stats" id="stats"></div>
@@ -469,9 +469,9 @@ PAGE = """<!doctype html>
 
   function hours(h) {
     if (h == null) return "?";
-    if (h < 1) return Math.max(1, Math.round(h * 60)) + "m";
-    if (h < 48) return Math.round(h) + "j";
-    return Math.round(h / 24) + "h";
+    if (h < 1) return Math.max(1, Math.round(h * 60)) + " menit";
+    if (h < 48) return Math.round(h) + " jam";
+    return Math.round(h / 24) + " hari";
   }
   function esc(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
@@ -490,10 +490,15 @@ PAGE = """<!doctype html>
     return true;
   }
 
+  function isGate(n) { return /required checks pass/i.test(n); }
+  function gateTag(n) {
+    return '<span class="tag red" title="' + esc(n) + ' — gerbang wajib: agregat dari semua check wajib, bukan check yang lolos">gerbang wajib</span>';
+  }
+
   function chips(p) {
     var out = [];
     (p.failing_checks || []).slice(0, 3).forEach(function (n) {
-      out.push('<span class="tag red" title="' + esc(n) + '">' + esc(n) + "</span>");
+      out.push(isGate(n) ? gateTag(n) : '<span class="tag red" title="' + esc(n) + '">' + esc(n) + "</span>");
     });
     if ((p.failing_checks || []).length > 3) {
       out.push('<span class="tag red">+' + (p.failing_checks.length - 3) + "</span>");
@@ -517,8 +522,9 @@ PAGE = """<!doctype html>
       });
       parts.push("<span>thread:</span> " + t.join(", ") + (threads.length > 2 ? " +" + (threads.length - 2) : ""));
     }
-    if (p.failing_checks && p.failing_checks.length > 3) {
-      parts.push("<span>check merah:</span> " + esc(p.failing_checks.slice(3, 7).join(", ")));
+    var rest = (p.failing_checks || []).slice(3, 7).map(function (n) { return isGate(n) ? "gerbang wajib" : n; });
+    if (rest.length) {
+      parts.push("<span>check merah:</span> " + esc(rest.join(", ")));
     }
     if (!parts.length) return "";
     return '<div class="detail">' + parts.join(" &nbsp;·&nbsp; ") + "</div>";
