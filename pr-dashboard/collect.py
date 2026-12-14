@@ -25,10 +25,9 @@ API = "https://api.github.com"
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "dist"
 
-FAILING = {
-    "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED",
-    "STARTUP_FAILURE", "ERROR", "STALE",
-}
+# A cancelled run is concurrency, not a defect: never report it as red.
+FAILING = {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR", "STALE"}
+NEUTRAL = {"SUCCESS", "NEUTRAL", "SKIPPED", "CANCELLED"}
 
 REPOS_QUERY = """
 query {
@@ -134,7 +133,7 @@ def read_checks(pr: dict) -> tuple[list, list, int]:
                 pending.append(name)
             elif conclusion in FAILING:
                 failing.append(name)
-            elif conclusion == "SUCCESS" or conclusion == "NEUTRAL" or conclusion == "SKIPPED":
+            elif conclusion in NEUTRAL:
                 passing += 1
             else:
                 failing.append(name)
