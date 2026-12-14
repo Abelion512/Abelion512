@@ -24,10 +24,10 @@ jobs:
   ping:
     # Only PR-related signals. This also stops the ping's own runs from
     # pinging again in a loop.
-    if: |
+    if: >-
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request') ||
       (github.event_name == 'check_suite' && github.event.check_suite.pull_requests[0] != null) ||
-      (github.event_name != 'workflow_run' && github.event_name != 'check_suite')
+      (github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
     runs-on: ubuntu-latest
     steps:
       - name: Collapse bursts
