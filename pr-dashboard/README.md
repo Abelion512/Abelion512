@@ -4,8 +4,8 @@ One page with every open pull request across the public Abelion512 repos:
 failing checks, unresolved review threads, conflicts, drafts and how long
 each one has been waiting.
 
-- Page: https://abelion512.github.io/
-- Feed (same data, for the fix loop): https://abelion512.github.io/feed.json
+- Page: https://abelion512.github.io/Abelion512/
+- Feed (same data, for the fix loop): https://abelion512.github.io/Abelion512/feed.json
 
 ## How it updates
 

@@ -1,0 +1,50 @@
+# Copy this file to .github/workflows/pr-dashboard-ping.yml in a repo whose
+# pull requests should reach the dashboard the moment something changes.
+# Needs one repository secret: DASHBOARD_TOKEN (a token that can write to
+# Abelion512/Abelion512). Without it the step exits quietly.
+name: pr-dashboard ping
+
+on:
+  workflow_run:
+    types: [completed]
+  check_suite:
+    types: [completed]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
+
+permissions: {}
+
+concurrency:
+  group: pr-dashboard-ping
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    # Only PR-related signals. This also stops the ping's own runs from
+    # pinging again in a loop.
+    if: |
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request') ||
+      (github.event_name == 'check_suite' && github.event.check_suite.pull_requests[0] != null) ||
+      (github.event_name != 'workflow_run' && github.event_name != 'check_suite')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Collapse bursts
+        run: sleep 15
+      - name: Ask the dashboard to rebuild
+        env:
+          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ -z "$DASHBOARD_TOKEN" ]; then
+            echo "DASHBOARD_TOKEN is not set in $REPO; skipping"
+            exit 0
+          fi
+          curl -sSf -X POST \
+            -H "Authorization: Bearer $DASHBOARD_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/Abelion512/Abelion512/dispatches \
+            -d "{\"event_type\":\"pr-status\",\"client_payload\":{\"repo\":\"$REPO\",\"event\":\"$EVENT\"}}" \
+            && echo "dashboard pinged from $REPO ($EVENT)"
