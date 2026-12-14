@@ -62,7 +62,11 @@ query($owner: String!, $name: String!) {
         labels(first: 20) { nodes { name } }
         reviewThreads(first: 100) {
           totalCount
-          nodes { isResolved }
+          nodes {
+            isResolved
+            path
+            comments(first: 1) { nodes { author { login } bodyText } }
+          }
         }
         commits(last: 1) {
           nodes {
@@ -149,17 +153,27 @@ def read_checks(pr: dict) -> tuple[list, list, int]:
     return failing, pending, passing
 
 
-def read_threads(pr: dict) -> tuple[int, int]:
+def read_threads(pr: dict) -> tuple[int, int, list]:
     threads = pr.get("reviewThreads") or {}
     nodes = threads.get("nodes") or []
     total = threads.get("totalCount") or len(nodes)
-    unresolved = sum(1 for n in nodes if not n.get("isResolved"))
-    return unresolved, total
+    open_threads = []
+    for n in nodes:
+        if n.get("isResolved"):
+            continue
+        first = ((n.get("comments") or {}).get("nodes") or [{}])[0]
+        body = (first.get("bodyText") or "").strip().replace("\n", " ")
+        open_threads.append({
+            "path": n.get("path") or "",
+            "author": ((first.get("author") or {}).get("login")) or "",
+            "excerpt": body[:120],
+        })
+    return len(open_threads), total, open_threads
 
 
 def shape_pr(repo: str, pr: dict, now: datetime) -> dict:
     failing, pending, passing = read_checks(pr)
-    unresolved, total_threads = read_threads(pr)
+    unresolved, total_threads, open_threads = read_threads(pr)
     mergeable = (pr.get("mergeable") or "").upper()
     state = (pr.get("mergeStateStatus") or "").upper()
     review = (pr.get("reviewDecision") or "").upper()
@@ -210,6 +224,8 @@ def shape_pr(repo: str, pr: dict, now: datetime) -> dict:
         "passing_checks": passing,
         "unresolved_threads": unresolved,
         "total_threads": total_threads,
+        "threads": open_threads,
+        "priority": 0,
         "needs": needs,
     }
 
@@ -279,129 +295,326 @@ def esc(value) -> str:
     )
 
 
-def ago(hours: float | None) -> str:
-    if hours is None:
-        return "?"
-    if hours < 1:
-        return f"{int(hours * 60)}m"
-    if hours < 48:
-        return f"{hours:.0f}h"
-    return f"{hours / 24:.0f}d"
+def priority(pr: dict) -> int:
+    """Higher means it needs a human sooner."""
+    score = 0
+    score += 40 if pr["failing_checks"] else 0
+    score += 25 if "rebase" in pr["needs"] else 0
+    score += 15 if pr["review_decision"] == "CHANGES_REQUESTED" else 0
+    score += min(pr["unresolved_threads"], 6) * 4
+    score += min(int((pr["age_hours"] or 0) / 24), 10)
+    if pr["draft"]:
+        score -= 10
+    return score
 
 
-def render(feed: dict) -> str:
-    s = feed["summary"]
-    rows = []
-    for p in feed["prs"]:
-        chips = []
-        shown = p["failing_checks"][:3]
-        for name in shown:
-            chips.append(f'<span class="chip red" title="{esc(name)}">{esc(name)}</span>')
-        extra = len(p["failing_checks"]) - len(shown)
-        if extra > 0:
-            chips.append(
-                f'<span class="chip red" title="{esc("; ".join(p["failing_checks"]))}">+{extra} more</span>'
-            )
-        if p["pending_checks"]:
-            chips.append(f'<span class="chip wait">{len(p["pending_checks"])} running</span>')
-        if p["unresolved_threads"]:
-            chips.append(f'<span class="chip amber">{p["unresolved_threads"]} thread</span>')
-        if "rebase" in p["needs"]:
-            chips.append('<span class="chip red">conflict</span>')
-        if p["draft"]:
-            chips.append('<span class="chip mute">draft</span>')
-        if p["review_decision"] == "CHANGES_REQUESTED":
-            chips.append('<span class="chip amber">changes req</span>')
-        if p["review_decision"] == "APPROVED":
-            chips.append('<span class="chip green">approved</span>')
-        if not chips:
-            chips.append('<span class="chip green">clean</span>')
-        rows.append(
-            "<tr>"
-            f'<td class="repo">{esc(p["repo"])}</td>'
-            f'<td class="num"><a href="{esc(p["url"])}" target="_blank" rel="noopener">#{p["number"]}</a></td>'
-            f'<td class="title"><a href="{esc(p["url"])}" target="_blank" rel="noopener">{esc(p["title"])}</a></td>'
-            f'<td class="chips">{" ".join(chips)}</td>'
-            f'<td class="age" title="opened {esc(p["created_at"])}">{ago(p["age_hours"])}</td>'
-            f'<td class="age" title="last update {esc(p["updated_at"])}">{ago(p["idle_hours"])}</td>'
-            "</tr>"
-        )
-    if not rows:
-        rows.append('<tr><td colspan="6" class="empty">No open pull requests.</td></tr>')
-
-    repo_summary = " · ".join(
-        f'<a href="{esc(r["url"])}" target="_blank" rel="noopener">{esc(r["name"])}</a> {r.get("open_prs", 0)}'
-        for r in feed["repos"]
-        if r.get("open_prs")
-    ) or "none"
-
-    generated = feed["generated_at"]
-    return f"""<!doctype html>
-<html lang="en">
+PAGE = """<!doctype html>
+<html lang="id">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="60">
-<title>PR dashboard · {esc(feed["owner"])}</title>
+<meta name="color-scheme" content="dark">
+<title>Pull requests</title>
 <style>
-:root {{ color-scheme: dark; }}
-* {{ box-sizing: border-box; }}
-body {{ margin: 0; padding: 24px; background: #0d1117; color: #e6edf3;
-  font: 14px/1.45 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; }}
-h1 {{ font-size: 18px; margin: 0 0 4px; font-weight: 600; }}
-.sub {{ color: #8b949e; font-size: 12px; margin-bottom: 18px; }}
-.cards {{ display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }}
-.card {{ background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 10px 14px; min-width: 110px; }}
-.card b {{ display: block; font-size: 22px; font-weight: 650; }}
-.card span {{ color: #8b949e; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }}
-.card.red b {{ color: #f85149; }}
-.card.amber b {{ color: #d29922; }}
-table {{ width: 100%; border-collapse: collapse; table-layout: fixed; }}
-th {{ text-align: left; color: #8b949e; font-size: 11px; text-transform: uppercase;
-  letter-spacing: .04em; font-weight: 600; padding: 8px 10px; border-bottom: 1px solid #30363d; }}
-td {{ padding: 9px 10px; border-bottom: 1px solid #21262d; vertical-align: top; }}
-tr:hover td {{ background: #161b22; }}
-a {{ color: #58a6ff; text-decoration: none; }}
-a:hover {{ text-decoration: underline; }}
-.repo {{ color: #8b949e; font-size: 12px; white-space: nowrap; }}
-.num a {{ font-variant-numeric: tabular-nums; color: #8b949e; }}
-.title {{ overflow-wrap: anywhere; }}
-.chips {{ white-space: normal; }}
-.chip {{ display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px;
-  border: 1px solid #30363d; margin: 0 4px 4px 0; max-width: 260px; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }}
-.chip.red {{ color: #ff7b72; border-color: #6e2b28; background: #2d1214; }}
-.chip.amber {{ color: #e3b341; border-color: #5c4416; background: #2b2111; }}
-.chip.green {{ color: #56d364; border-color: #22502e; background: #11251a; }}
-.chip.wait {{ color: #8b949e; }}
-.chip.mute {{ color: #6e7681; }}
-.age {{ color: #8b949e; font-variant-numeric: tabular-nums; white-space: nowrap; }}
-.empty {{ color: #8b949e; text-align: center; padding: 30px; }}
-.foot {{ margin-top: 16px; color: #6e7681; font-size: 12px; }}
+  :root {
+    --bg: #0b0b0d;
+    --surface: #141416;
+    --line: #232326;
+    --text: #f2f2f4;
+    --dim: #9a9aa1;
+    --faint: #6b6b72;
+    --accent: #0a84ff;
+    --red: #ff453a;
+    --amber: #ff9f0a;
+    --green: #30d158;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    padding: 0 0 40px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+  header {
+    position: sticky; top: 0; z-index: 5;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: saturate(160%) blur(18px);
+    -webkit-backdrop-filter: saturate(160%) blur(18px);
+    border-bottom: 1px solid var(--line);
+    padding: 16px 0 12px;
+  }
+  .topline { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 21px; letter-spacing: -0.02em; margin: 0; font-weight: 650; }
+  .stamp { color: var(--faint); font-size: 12px; }
+  .stats { display: flex; gap: 18px; margin: 10px 0 14px; flex-wrap: wrap; }
+  .stat { font-size: 12px; color: var(--dim); }
+  .stat b { display: block; font-size: 19px; color: var(--text); font-weight: 620; letter-spacing: -0.01em; }
+  .stat.hot b { color: var(--red); }
+  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .search { position: relative; flex: 1 1 220px; min-width: 160px; }
+  .search input {
+    width: 100%; background: var(--surface); border: 1px solid transparent; color: var(--text);
+    border-radius: 11px; padding: 10px 12px 10px 34px; font-size: 15px; outline: none;
+    -webkit-appearance: none;
+  }
+  .search input:focus { border-color: #3a3a3f; }
+  .search svg { position: absolute; left: 11px; top: 11px; opacity: .5; }
+  .repoChips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0; scrollbar-width: none; }
+  .repoChips::-webkit-scrollbar { display: none; }
+  .chipbtn {
+    border: 0; background: var(--surface); color: var(--dim); border-radius: 999px;
+    padding: 8px 13px; font-size: 13px; white-space: nowrap; cursor: pointer;
+    font-family: inherit; transition: color .15s, background .15s;
+  }
+  .chipbtn[aria-pressed="true"] { background: #2a2a2e; color: var(--text); }
+  .toggle { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--dim); cursor: pointer; user-select: none; }
+  .toggle input { appearance: none; -webkit-appearance: none; width: 38px; height: 22px; border-radius: 999px;
+    background: #2a2a2e; position: relative; cursor: pointer; transition: background .18s; margin: 0; }
+  .toggle input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px;
+    border-radius: 50%; background: #fff; transition: transform .18s; }
+  .toggle input:checked { background: var(--accent); }
+  .toggle input:checked::after { transform: translateX(16px); }
+  .head { display: grid; gap: 10px; padding: 14px 4px 8px; color: var(--faint); font-size: 11px;
+    letter-spacing: .06em; text-transform: uppercase;
+    grid-template-columns: 108px 56px minmax(0,1fr) 280px 74px 34px;
+  }
+  .row {
+    display: grid; gap: 4px 10px; align-items: start;
+    padding: 15px 4px; border-bottom: 1px solid var(--line);
+    grid-template-columns: 108px 56px minmax(0,1fr) 280px 74px 34px;
+    grid-template-areas: "repo num title state age copy";
+  }
+  .row:hover { background: #101013; }
+  .repo { grid-area: repo; color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .num { grid-area: num; color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .num a { color: inherit; text-decoration: none; }
+  .title { grid-area: title; color: var(--text); text-decoration: none; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+  .title:hover { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+  .state { grid-area: state; display: flex; flex-wrap: wrap; gap: 6px; }
+  .age { grid-area: age; color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .copy { grid-area: copy; }
+  .copy button {
+    border: 0; background: transparent; color: var(--faint); cursor: pointer; padding: 2px 4px;
+    border-radius: 8px; font-size: 12px; font-family: inherit;
+  }
+  .copy button:hover { color: var(--text); background: #232326; }
+  .tag { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: #232326; color: var(--dim);
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag.red { background: rgba(255,69,58,.16); color: #ff8a80; }
+  .tag.amber { background: rgba(255,159,10,.16); color: #ffc266; }
+  .tag.green { background: rgba(48,209,88,.14); color: #6fe28b; }
+  .tag.blue { background: rgba(10,132,255,.16); color: #7cb8ff; }
+  .detail { grid-column: 3 / 5; color: var(--faint); font-size: 12.5px; line-height: 1.5; margin-top: 2px; }
+  .detail span { color: var(--dim); }
+  .empty { padding: 56px 0; text-align: center; color: var(--faint); }
+  footer { margin-top: 22px; color: var(--faint); font-size: 12px; }
+  footer a { color: var(--dim); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  @media (max-width: 780px) {
+    .wrap { padding: 0 14px; }
+    header { padding: 12px 0 10px; }
+    h1 { font-size: 19px; }
+    .stats { gap: 14px; margin: 8px 0 12px; }
+    .stat b { font-size: 17px; }
+    .head { display: none; }
+    .row {
+      grid-template-columns: minmax(0,1fr) auto;
+      grid-template-areas: "repo num" "title title" "state state" "age copy";
+      padding: 16px 2px; row-gap: 7px;
+    }
+    .title { font-size: 15.5px; }
+    .detail { grid-column: 1 / -1; }
+    .state { gap: 5px; }
+    .tag { font-size: 11.5px; padding: 3px 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
-<h1>Pull requests · {esc(feed["owner"])}</h1>
-<div class="sub">Generated {esc(generated)} · rebuilt on every PR, check and review event · <a href="feed.json">feed.json</a></div>
-<div class="cards">
-  <div class="card"><b>{s["open_prs"]}</b><span>open PRs</span></div>
-  <div class="card red"><b>{s["failing_checks"]}</b><span>with red checks</span></div>
-  <div class="card amber"><b>{s["unresolved_threads"]}</b><span>open threads</span></div>
-  <div class="card"><b>{s["conflicts"]}</b><span>conflicts</span></div>
-  <div class="card"><b>{s["drafts"]}</b><span>drafts</span></div>
-  <div class="card"><b>{s["repos_with_prs"]}</b><span>repos</span></div>
-</div>
-<table>
-<colgroup><col style="width:104px"><col style="width:56px"><col><col style="width:330px"><col style="width:64px"><col style="width:64px"></colgroup>
-<thead><tr><th>repo</th><th>PR</th><th>title</th><th>state</th><th>open</th><th>idle</th></tr></thead>
-<tbody>
-{chr(10).join(rows)}
-</tbody>
-</table>
-<div class="foot">Repos with PRs: {repo_summary}</div>
+<header>
+  <div class="wrap">
+    <div class="topline">
+      <h1>Pull requests</h1>
+      <span class="stamp" id="stamp"></span>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="controls">
+      <label class="search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+        <input id="q" type="search" placeholder="Cari nomor atau judul" autocomplete="off" spellcheck="false">
+        <span class="sr">Cari pull request</span>
+      </label>
+      <label class="toggle"><input type="checkbox" id="redonly"><span>Merah saja</span></label>
+      <div class="repoChips" id="repos"></div>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <div class="head"><span>repo</span><span>pr</span><span>judul</span><span>butuh</span><span>menggantung</span><span></span></div>
+  <div id="list"></div>
+  <footer>Feed yang sama dipakai loop perbaikan: <a href="feed.json">feed.json</a></footer>
+</main>
+<script id="feedData" type="application/json">__FEED__</script>
+<script>
+(function () {
+  var feed = JSON.parse(document.getElementById("feedData").textContent);
+  var state = { q: "", repo: "all", redOnly: false };
+  var listEl = document.getElementById("list");
+  var statsEl = document.getElementById("stats");
+  var stampEl = document.getElementById("stamp");
+  var reposEl = document.getElementById("repos");
+
+  function hours(h) {
+    if (h == null) return "?";
+    if (h < 1) return Math.max(1, Math.round(h * 60)) + "m";
+    if (h < 48) return Math.round(h) + "j";
+    return Math.round(h / 24) + "h";
+  }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function sortKey(p) { return -(p.priority || 0); }
+
+  function matches(p) {
+    if (state.repo !== "all" && p.repo !== state.repo) return false;
+    if (state.redOnly && !(p.failing_checks && p.failing_checks.length)) return false;
+    if (state.q) {
+      var q = state.q.toLowerCase();
+      if (String(p.number).indexOf(q) < 0 && p.title.toLowerCase().indexOf(q) < 0) return false;
+    }
+    return true;
+  }
+
+  function chips(p) {
+    var out = [];
+    (p.failing_checks || []).slice(0, 3).forEach(function (n) {
+      out.push('<span class="tag red" title="' + esc(n) + '">' + esc(n) + "</span>");
+    });
+    if ((p.failing_checks || []).length > 3) {
+      out.push('<span class="tag red">+' + (p.failing_checks.length - 3) + "</span>");
+    }
+    if (p.pending_checks && p.pending_checks.length) out.push('<span class="tag">' + p.pending_checks.length + " check jalan</span>");
+    if (p.unresolved_threads) out.push('<span class="tag amber">' + p.unresolved_threads + " thread</span>");
+    if ((p.needs || []).indexOf("rebase") >= 0) out.push('<span class="tag red">konflik</span>');
+    if (p.review_decision === "CHANGES_REQUESTED") out.push('<span class="tag amber">minta revisi</span>');
+    if (p.review_decision === "APPROVED") out.push('<span class="tag green">approved</span>');
+    if (p.draft) out.push('<span class="tag">draft</span>');
+    if (!out.length) out.push('<span class="tag green">bersih</span>');
+    return out.join("");
+  }
+
+  function detail(p) {
+    var parts = [];
+    var threads = p.threads || [];
+    if (threads.length) {
+      var t = threads.slice(0, 2).map(function (x) {
+        return (x.path ? esc(x.path) : "review") + (x.author ? " · " + esc(x.author) : "");
+      });
+      parts.push("<span>thread:</span> " + t.join(", ") + (threads.length > 2 ? " +" + (threads.length - 2) : ""));
+    }
+    if (p.failing_checks && p.failing_checks.length > 3) {
+      parts.push("<span>check merah:</span> " + esc(p.failing_checks.slice(3, 7).join(", ")));
+    }
+    if (!parts.length) return "";
+    return '<div class="detail">' + parts.join(" &nbsp;·&nbsp; ") + "</div>";
+  }
+
+  function row(p) {
+    var red = p.failing_checks && p.failing_checks.length;
+    return '<div class="row">' +
+      '<span class="repo" title="' + esc(p.repo) + '">' + esc(p.repo) + "</span>" +
+      '<span class="num"><a href="' + esc(p.url) + '">#' + p.number + "</a></span>" +
+      '<a class="title" href="' + esc(p.url) + '" target="_blank" rel="noopener">' + esc(p.title) + "</a>" +
+      '<span class="state">' + chips(p) + "</span>" +
+      '<span class="age" title="dibuka ' + esc(p.created_at) + '">' + hours(p.age_hours) + "</span>" +
+      '<span class="copy"><button data-url="' + esc(p.url) + '" aria-label="Salin link PR #' + p.number + '">⧉</button></span>' +
+      detail(p) +
+    "</div>";
+  }
+
+  function renderStats(prs) {
+    var red = prs.filter(function (p) { return p.failing_checks && p.failing_checks.length; }).length;
+    var threads = prs.reduce(function (a, p) { return a + (p.unresolved_threads || 0); }, 0);
+    var conflicts = prs.filter(function (p) { return (p.needs || []).indexOf("rebase") >= 0; }).length;
+    var repos = {}; prs.forEach(function (p) { repos[p.repo] = 1; });
+    statsEl.innerHTML =
+      '<div class="stat"><b>' + prs.length + "</b>PR terbuka</div>" +
+      '<div class="stat hot"><b>' + red + "</b>check merah</div>" +
+      '<div class="stat"><b>' + threads + "</b>thread terbuka</div>" +
+      '<div class="stat"><b>' + conflicts + "</b>konflik</div>" +
+      '<div class="stat"><b>' + Object.keys(repos).length + "</b>repo</div>";
+  }
+
+  function renderRepos(prs) {
+    var counts = { all: prs.length };
+    prs.forEach(function (p) { counts[p.repo] = (counts[p.repo] || 0) + 1; });
+    var names = Object.keys(counts).filter(function (n) { return n === "all" || counts[n]; });
+    names.sort(function (a, b) { return a === "all" ? -1 : b === "all" ? 1 : counts[b] - counts[a]; });
+    reposEl.innerHTML = names.map(function (n) {
+      return '<button class="chipbtn" data-repo="' + esc(n) + '" aria-pressed="' + (state.repo === n) + '">' +
+        (n === "all" ? "Semua" : esc(n)) + " " + counts[n] + "</button>";
+    }).join("");
+  }
+
+  function render() {
+    var prs = feed.prs.slice().sort(function (a, b) { return (b.priority || 0) - (a.priority || 0); });
+    renderStats(prs);
+    renderRepos(prs);
+    var shown = prs.filter(matches);
+    listEl.innerHTML = shown.length ? shown.map(row).join("") : '<div class="empty">Tidak ada PR yang cocok.</div>';
+    stampEl.textContent = "diperbarui " + new Date(feed.generated_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  document.getElementById("q").addEventListener("input", function (e) {
+    state.q = e.target.value.trim(); render();
+  });
+  document.getElementById("redonly").addEventListener("change", function (e) {
+    state.redOnly = e.target.checked; render();
+  });
+  reposEl.addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-repo]");
+    if (!b) return;
+    state.repo = b.getAttribute("data-repo"); render();
+  });
+  listEl.addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-url]");
+    if (!b) return;
+    var url = b.getAttribute("data-url");
+    function done() { b.textContent = "✓"; setTimeout(function () { b.textContent = "⧉"; }, 1200); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(done, done);
+    } else {
+      var t = document.createElement("textarea"); t.value = url; document.body.appendChild(t);
+      t.select(); try { document.execCommand("copy"); } catch (err) {} document.body.removeChild(t); done();
+    }
+  });
+
+  render();
+
+  setInterval(function () {
+    fetch("feed.json?ts=" + Date.now(), { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (next) {
+        if (next && next.generated_at && next.generated_at !== feed.generated_at) {
+          feed = next; render();
+        }
+      })
+      .catch(function () {});
+  }, 60000);
+})();
+</script>
 </body>
 </html>
 """
+
+
+def render(feed: dict) -> str:
+    payload = json.dumps(feed, ensure_ascii=False).replace("</", "<\\/")
+    return PAGE.replace("__FEED__", payload)
 
 
 def main() -> int:
@@ -410,6 +623,8 @@ def main() -> int:
         return 1
     now = datetime.now(timezone.utc)
     feed = collect(now)
+    for pr in feed["prs"]:
+        pr["priority"] = priority(pr)
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "feed.json").write_text(json.dumps(feed, indent=2) + "\n")
     (OUT / "index.html").write_text(render(feed))
