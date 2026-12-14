@@ -1,0 +1,61 @@
+name: PR dashboard
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"          # safety net only; events do the real work
+  workflow_dispatch:
+  repository_dispatch:
+    types: [pr-status]             # pinged by every watched repo
+  push:
+    branches: [serenity]
+    paths:
+      - "pr-dashboard/**"
+      - ".github/workflows/pr-dashboard.yml"
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pr-dashboard
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Collect PR state
+        env:
+          GH_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+        run: python3 pr-dashboard/collect.py
+
+      - name: Keep the profile image online
+        run: cp -f public/abelion.png pr-dashboard/dist/ 2>/dev/null || true
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: pr-dashboard/dist
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.event_name != 'pull_request_review'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
