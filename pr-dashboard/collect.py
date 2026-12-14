@@ -294,8 +294,14 @@ def render(feed: dict) -> str:
     rows = []
     for p in feed["prs"]:
         chips = []
-        for name in p["failing_checks"]:
-            chips.append(f'<span class="chip red" title="failing check">{esc(name)}</span>')
+        shown = p["failing_checks"][:3]
+        for name in shown:
+            chips.append(f'<span class="chip red" title="{esc(name)}">{esc(name)}</span>')
+        extra = len(p["failing_checks"]) - len(shown)
+        if extra > 0:
+            chips.append(
+                f'<span class="chip red" title="{esc("; ".join(p["failing_checks"]))}">+{extra} more</span>'
+            )
         if p["pending_checks"]:
             chips.append(f'<span class="chip wait">{len(p["pending_checks"])} running</span>')
         if p["unresolved_threads"]:
@@ -350,7 +356,7 @@ h1 {{ font-size: 18px; margin: 0 0 4px; font-weight: 600; }}
 .card span {{ color: #8b949e; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }}
 .card.red b {{ color: #f85149; }}
 .card.amber b {{ color: #d29922; }}
-table {{ width: 100%; border-collapse: collapse; }}
+table {{ width: 100%; border-collapse: collapse; table-layout: fixed; }}
 th {{ text-align: left; color: #8b949e; font-size: 11px; text-transform: uppercase;
   letter-spacing: .04em; font-weight: 600; padding: 8px 10px; border-bottom: 1px solid #30363d; }}
 td {{ padding: 9px 10px; border-bottom: 1px solid #21262d; vertical-align: top; }}
@@ -359,10 +365,11 @@ a {{ color: #58a6ff; text-decoration: none; }}
 a:hover {{ text-decoration: underline; }}
 .repo {{ color: #8b949e; font-size: 12px; white-space: nowrap; }}
 .num a {{ font-variant-numeric: tabular-nums; color: #8b949e; }}
-.title {{ max-width: 620px; }}
-.chips {{ white-space: nowrap; }}
+.title {{ overflow-wrap: anywhere; }}
+.chips {{ white-space: normal; }}
 .chip {{ display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px;
-  border: 1px solid #30363d; margin-right: 4px; }}
+  border: 1px solid #30363d; margin: 0 4px 4px 0; max-width: 260px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }}
 .chip.red {{ color: #ff7b72; border-color: #6e2b28; background: #2d1214; }}
 .chip.amber {{ color: #e3b341; border-color: #5c4416; background: #2b2111; }}
 .chip.green {{ color: #56d364; border-color: #22502e; background: #11251a; }}
@@ -385,6 +392,7 @@ a:hover {{ text-decoration: underline; }}
   <div class="card"><b>{s["repos_with_prs"]}</b><span>repos</span></div>
 </div>
 <table>
+<colgroup><col style="width:104px"><col style="width:56px"><col><col style="width:330px"><col style="width:64px"><col style="width:64px"></colgroup>
 <thead><tr><th>repo</th><th>PR</th><th>title</th><th>state</th><th>open</th><th>idle</th></tr></thead>
 <tbody>
 {chr(10).join(rows)}
