@@ -1,8 +1,13 @@
 name: PR dashboard
 
 on:
+  # Verified 2026-12-15: GitHub has not delivered a single schedule event to
+  # this repo's workflows (probe with */5 and */15, 12h, zero runs). Kept
+  # anyway because it costs nothing, but the real safety net is the fix loop
+  # dispatching a rebuild when feed.json is stale. See pr-dashboard/loop.md.
   schedule:
-    - cron: "*/5 * * * *"          # safety net only; events do the real work
+    - cron: "*/5 * * * *"
+    - cron: "17 3 * * *"           # daily long-stop, off the hour
   workflow_dispatch:
   repository_dispatch:
     types: [pr-status]             # pinged by every watched repo

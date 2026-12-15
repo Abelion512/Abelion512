@@ -15,11 +15,18 @@ each one has been waiting.
 | `check_suite` completed | repo with the PR | seconds |
 | `workflow_run` completed (PR-triggered) | repo with the PR | seconds |
 | `pull_request` opened/sync/closed | repo with the PR | seconds |
-| `schedule` `*/5 * * * *` | this repo | safety net |
+| `schedule` `*/5 * * * *` | this repo | not delivering in this repo (verified 15 Dec) |
 
 Each watched repo runs `pr-dashboard-ping.yml`, which posts a
 `repository_dispatch` (`pr-status`) here. That run collects state and
 republishes the page.
+
+## If the page goes stale
+
+GitHub has not delivered schedule events to this repo's workflows, so the
+cron is not a safety net here. The fix loop checks `feed.json`'s
+`generated_at` and dispatches a rebuild when it is older than 20 minutes.
+See `loop.md`.
 
 ## Setup in another repo
 
