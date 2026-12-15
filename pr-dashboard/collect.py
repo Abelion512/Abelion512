@@ -78,8 +78,8 @@ query($owner: String!, $name: String!) {
                 contexts(first: 100) {
                   nodes {
                     __typename
-                    ... on CheckRun { name status conclusion detailsUrl }
-                    ... on StatusContext { context state targetUrl }
+                    ... on CheckRun { name status conclusion detailsUrl startedAt completedAt }
+                    ... on StatusContext { context state targetUrl createdAt }
                   }
                 }
               }
@@ -122,13 +122,29 @@ def hours_since(value: str | None, now: datetime) -> float | None:
 
 
 def read_checks(pr: dict) -> tuple[list, list, int]:
-    """Return (failing, pending, passing_count) from the head commit rollup."""
+    """Return (failing, pending, passing_count) from the head commit rollup.
+
+    A re-run leaves the old failing check run on the same commit, so keep only
+    the newest run per check name. Otherwise a check that failed and then
+    passed still reads as red.
+    """
     failing: list[str] = []
     pending: list[str] = []
     passing = 0
     commits = (pr.get("commits") or {}).get("nodes") or []
     rollup = (commits[0]["commit"].get("statusCheckRollup") if commits else None) or {}
+    latest: dict[str, dict] = {}
     for ctx in (rollup.get("contexts") or {}).get("nodes") or []:
+        name = ctx.get("name") or ctx.get("context") or ""
+        stamp = ctx.get("completedAt") or ctx.get("startedAt") or ctx.get("createdAt") or ""
+        if name not in latest or stamp > (
+            latest[name].get("completedAt")
+            or latest[name].get("startedAt")
+            or latest[name].get("createdAt")
+            or ""
+        ):
+            latest[name] = ctx
+    for ctx in latest.values():
         if ctx.get("__typename") == "CheckRun":
             name = ctx.get("name") or "check"
             status = (ctx.get("status") or "").upper()
