@@ -3,6 +3,21 @@
 The loop reads https://abelion512.github.io/Abelion512/feed.json — the same
 feed the page renders. No scraping, no second source.
 
+## Keep the page fresh
+
+GitHub's `*/5` schedule has not fired once in this repo (verified 2026-12-15:
+run numbers 1-17 contiguous, every run from push, review, PR or dispatch).
+Do not trust the cron as the safety net. Instead, every time the loop wakes:
+
+    curl -s https://abelion512.github.io/Abelion512/feed.json | jq -r .generated_at
+
+If that timestamp is older than 20 minutes, dispatch a rebuild:
+
+    curl -sS -X POST -H "Authorization: Bearer $TOKEN" \
+      -H "Accept: application/vnd.github+json" \
+      https://api.github.com/repos/Abelion512/Abelion512/dispatches \
+      -d '{"event_type":"pr-status","client_payload":{"repo":"loop","event":"stale"}}'
+
 ## Order of work
 
 1. `failing_checks` not empty: read the failing check's log, fix the cause.
