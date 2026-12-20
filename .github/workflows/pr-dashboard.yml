@@ -47,13 +47,11 @@ permissions:
   pages: write
   id-token: write
 
-# One running build plus one pending, never more: a burst of events collapses
-# to the newest state instead of cancelling the build that is mid-deploy (a
-# cancelled build leaves the page on the previous deploy).
-concurrency:
-  group: pr-dashboard-build
-  cancel-in-progress: false
-
+# No workflow-level concurrency on purpose. A concurrency group made a merge's
+# repository_dispatch wait behind whatever build was already in the group
+# (observed 2026-12-20: run #75 "waiting for another serialized run" for
+# minutes after a merge). Each run is cheap and Pages serializes the actual
+# deploy, so runs are allowed to overlap instead of queueing behind each other.
 jobs:
   build:
     # A workflow run creates its own check suite, so an unfiltered check_suite
