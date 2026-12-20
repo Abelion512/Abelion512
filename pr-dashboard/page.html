@@ -170,17 +170,22 @@
     // In the merge group the section header already says the action, so the
     // row stays quiet instead of repeating it eight times.
     if (p.group === "siap merge") return { k: "merge", cls: "a-merge", txt: "" };
-    if (f.length === 1 && !t && !conflict) return { k: "fix", cls: "a-fix", txt: "fix 1 check: " + f[0] };
+    // Conflict first: it blocks the merge no matter what the checks say.
+    if (conflict) return { k: "fix", cls: "a-fix", txt: "rebase ke " + (p.base_ref || "base") };
+    if (f.length === 1 && !t) return { k: "fix", cls: "a-fix", txt: "fix 1 check: " + f[0] };
     if (f.length > 1) return { k: "fix", cls: "a-fix", txt: "fix " + f.length + " check: " + f.slice(0, 2).join(", ") + (f.length > 2 ? " +" + (f.length - 2) : "") };
-    if (conflict && !t && !f.length) return { k: "fix", cls: "a-fix", txt: "rebase ke " + (p.base_ref || "base") };
     if (t && !f.length && !conflict) return { k: "comments", cls: "a-comments", txt: "resolve " + t + " thread" };
-    if (t && conflict) return { k: "comments", cls: "a-comments", txt: "rebase + resolve " + t + " thread" };
     if (p.group === "antri") {
       if (p.pending_checks && p.pending_checks.length) return { k: "antri", cls: "a-antri", txt: "tunggu " + p.pending_checks.length + " check jalan" };
       if (p.draft) return { k: "antri", cls: "a-antri", txt: "buka draft kalau siap" };
       return { k: "antri", cls: "a-antri", txt: "tunggu review" };
     }
     return { k: "agent", cls: "a-fix", txt: p.group_reason || "perlu dikerjakan" };
+  }
+  function subrank(p) {
+    if ((p.needs || []).indexOf("rebase") >= 0) return 0;
+    if ((p.failing_checks || []).length) return 1;
+    return 2;
   }
   function rank(p) {
     var a = action(p).k;
@@ -286,6 +291,7 @@
     var prs = feed.prs.slice().sort(function (a, b) {
       var d = rank(a) - rank(b);
       if (d) return d;
+      if (rank(a) === 1) { var s = subrank(a) - subrank(b); if (s) return s; }
       return (b.priority || 0) - (a.priority || 0);
     });
     renderCounts(prs); renderRepos(prs); renderBanner(); renderActions(); stamp();
