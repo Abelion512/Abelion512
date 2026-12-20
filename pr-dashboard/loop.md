@@ -1,32 +1,45 @@
 # Fix loop contract
 
-The loop reads https://abelion512.github.io/Abelion512/feed.json — the same
-feed the page renders. No scraping, no second source.
+The loop reads `pr-dashboard/dist/feed.json` — the same feed the page renders.
+No scraping, no second source. `pr-dashboard/loop.py` runs inside the dashboard
+workflow on every schedule, dispatch and ping, right after the collector.
 
-## Keep the page fresh
+## What the loop does by itself
 
-GitHub's `*/5` schedule has not fired once in this repo (verified 2026-12-15:
-run numbers 1-17 contiguous, every run from push, review, PR or dispatch).
-Do not trust the cron as the safety net. Instead, every time the loop wakes:
+| Case | Action | Where it shows |
+| --- | --- | --- |
+| branch is `BEHIND` its base and has no red checks | `PUT /pulls/{n}/update-branch` | page → Tindakan loop → `update branch · ok` |
+| red checks | nothing automatic; the exact check names go in the log | `cek merah · skip · butuh agent: …` |
+| conflict with base | nothing automatic; needs a rebase decision | `konflik · skip · butuh rebase manual` |
+| unresolved threads | nothing automatic; each thread needs an answer | `thread · skip · N thread butuh jawaban agent` |
+| nothing wrong | not logged | — |
 
-    curl -s https://abelion512.github.io/Abelion512/feed.json | jq -r .generated_at
+Everything the loop could not do is written down with its reason. A silent
+skip is a bug.
 
-If that timestamp is older than 20 minutes, dispatch a rebuild:
+## What needs the agent (not the workflow)
 
-    curl -sS -X POST -H "Authorization: Bearer $TOKEN" \
-      -H "Accept: application/vnd.github+json" \
-      https://api.github.com/repos/Abelion512/Abelion512/dispatches \
-      -d '{"event_type":"pr-status","client_payload":{"repo":"loop","event":"stale"}}'
-
-## Order of work
+Reading a failing check's log and pushing a real fix, answering a review
+thread, and resolving a conflict all need judgement, so they belong to the
+agent loop, not to `loop.py`. Order of work stays:
 
 1. `failing_checks` not empty: read the failing check's log, fix the cause.
-2. `needs` contains `rebase`: rebase the PR branch on its base.
+2. conflict: rebase the PR branch on its base.
 3. `unresolved_threads` > 0: answer or fix the thread, then resolve it.
 4. Nothing left in those three: leave the PR alone.
 
-Never work on a PR in the `draft` state unless its red checks are on a branch
-someone else needs.
+Never work on a draft PR unless its red checks are on a branch someone needs.
+
+## Groups on the page
+
+Each PR lands in exactly one, with one line saying why:
+
+- **siap merge** — every check green, no pending run, no open thread, no conflict, not a draft.
+- **antri** — nothing to fix; waiting on checks to finish, on a review, or it is still a draft.
+- **perlu fix** — a red check or a conflict with its base.
+- **perlu solve comments** — an unresolved thread or a review asking for changes.
+
+Conflicts are a marker (`konflik` tag + counter), not a fifth group.
 
 ## Rules
 
@@ -44,4 +57,6 @@ someone else needs.
 ## Reporting
 
 One line per PR touched: repo, number, what was red, what changed, what the
-feed says now. Anything left red goes in the same report with its reason.
+feed says now. Anything left red goes in the same report with its reason. The
+same lines are on the page under **Tindakan loop** and in the run's job
+summary.
