@@ -21,6 +21,8 @@ from pathlib import Path
 
 OWNER = os.environ.get("DASHBOARD_OWNER", "Abelion512")
 TOKEN = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+REPO_TOKEN = os.environ.get("GITHUB_TOKEN") or ""
+LOOP_LOG = HERE / "loop-log.json"
 API = "https://api.github.com"
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "dist"
@@ -289,6 +291,18 @@ def collect(now: datetime) -> dict:
         feed["prs"].extend(shaped)
 
     feed["prs"].sort(key=lambda p: (-(p["age_hours"] or 0), p["repo"], p["number"]))
+    for pr in feed["prs"]:
+        pr["group"], pr["group_reason"] = group_of(pr)
+
+    feed["loop_actions"] = []
+    if LOOP_LOG.exists():
+        try:
+            log = json.loads(LOOP_LOG.read_text())
+            feed["loop_actions"] = (log.get("actions") or [])[:12]
+            feed["loop_checked_at"] = log.get("checked_at")
+        except Exception as exc:  # a broken log must not take the page down
+            feed["errors"].append(f"loop-log: {exc}")
+
     feed["summary"] = {
         "open_prs": len(feed["prs"]),
         "repos_with_prs": sum(1 for r in feed["repos"] if r.get("open_prs")),
@@ -297,6 +311,7 @@ def collect(now: datetime) -> dict:
         "conflicts": sum(1 for p in feed["prs"] if "rebase" in p["needs"]),
         "drafts": sum(1 for p in feed["prs"] if p["draft"]),
         "red_check_names": sorted({c for p in feed["prs"] for c in p["failing_checks"]}),
+        "groups": {g: sum(1 for p in feed["prs"] if p["group"] == g) for g in GROUPS},
     }
     return feed
 
@@ -324,315 +339,49 @@ def priority(pr: dict) -> int:
     return score
 
 
-PAGE = """<!doctype html>
-<html lang="id">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
-<title>PR · Abelion512</title>
-<style>
-  :root {
-    --bg: #0b0b0d;
-    --surface: #141416;
-    --line: #232326;
-    --text: #f2f2f4;
-    --dim: #9a9aa1;
-    --faint: #6b6b72;
-    --accent: #0a84ff;
-    --red: #ff453a;
-    --amber: #ff9f0a;
-    --green: #30d158;
-    --radius: 14px;
-  }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; background: var(--bg); color: var(--text); }
-  body {
-    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
-    padding: 0 0 40px;
-    -webkit-font-smoothing: antialiased;
-  }
-  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
-  header {
-    position: sticky; top: 0; z-index: 5;
-    background: color-mix(in srgb, var(--bg) 88%, transparent);
-    backdrop-filter: saturate(160%) blur(18px);
-    -webkit-backdrop-filter: saturate(160%) blur(18px);
-    border-bottom: 1px solid var(--line);
-    padding: 16px 0 12px;
-  }
-  .topline { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-  h1 { font-size: 21px; letter-spacing: -0.02em; margin: 0; font-weight: 650; }
-  .stamp { color: var(--faint); font-size: 12px; }
-  .stats { display: flex; gap: 18px; margin: 10px 0 14px; flex-wrap: wrap; }
-  .stat { font-size: 12px; color: var(--dim); }
-  .stat b { display: block; font-size: 19px; color: var(--text); font-weight: 620; letter-spacing: -0.01em; }
-  .stat.hot b { color: var(--red); }
-  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  .search { position: relative; flex: 1 1 220px; min-width: 160px; }
-  .search input {
-    width: 100%; background: var(--surface); border: 1px solid transparent; color: var(--text);
-    border-radius: 11px; padding: 10px 12px 10px 34px; font-size: 15px; outline: none;
-    -webkit-appearance: none;
-  }
-  .search input:focus { border-color: #3a3a3f; }
-  .search svg { position: absolute; left: 11px; top: 11px; opacity: .5; }
-  .repoChips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0; scrollbar-width: none; }
-  .repoChips::-webkit-scrollbar { display: none; }
-  .chipbtn {
-    border: 0; background: var(--surface); color: var(--dim); border-radius: 999px;
-    padding: 8px 13px; font-size: 13px; white-space: nowrap; cursor: pointer;
-    font-family: inherit; transition: color .15s, background .15s;
-  }
-  .chipbtn[aria-pressed="true"] { background: #2a2a2e; color: var(--text); }
-  .toggle { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--dim); cursor: pointer; user-select: none; }
-  .toggle input { appearance: none; -webkit-appearance: none; width: 38px; height: 22px; border-radius: 999px;
-    background: #2a2a2e; position: relative; cursor: pointer; transition: background .18s; margin: 0; }
-  .toggle input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px;
-    border-radius: 50%; background: #fff; transition: transform .18s; }
-  .toggle input:checked { background: var(--accent); }
-  .toggle input:checked::after { transform: translateX(16px); }
-  .head { display: grid; gap: 10px; padding: 14px 4px 8px; color: var(--faint); font-size: 11px;
-    letter-spacing: .06em; text-transform: uppercase;
-    grid-template-columns: 108px 56px minmax(0,1fr) 280px 74px 34px;
-  }
-  .row {
-    display: grid; gap: 4px 10px; align-items: start;
-    padding: 15px 4px; border-bottom: 1px solid var(--line);
-    grid-template-columns: 108px 56px minmax(0,1fr) 280px 74px 34px;
-    grid-template-areas: "repo num title state age copy";
-  }
-  .row:hover { background: #101013; }
-  .repo { grid-area: repo; color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .num { grid-area: num; color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
-  .num a { color: inherit; text-decoration: none; }
-  .title { grid-area: title; color: var(--text); text-decoration: none; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
-  .title:hover { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
-  .state { grid-area: state; display: flex; flex-wrap: wrap; gap: 6px; }
-  .age { grid-area: age; color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .copy { grid-area: copy; }
-  .copy button {
-    border: 0; background: transparent; color: var(--faint); cursor: pointer; padding: 2px 4px;
-    border-radius: 8px; font-size: 12px; font-family: inherit;
-  }
-  .copy button:hover { color: var(--text); background: #232326; }
-  .tag { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: #232326; color: var(--dim);
-    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tag.red { background: rgba(255,69,58,.16); color: #ff8a80; }
-  .tag.amber { background: rgba(255,159,10,.16); color: #ffc266; }
-  .tag.green { background: rgba(48,209,88,.14); color: #6fe28b; }
-  .tag.blue { background: rgba(10,132,255,.16); color: #7cb8ff; }
-  .detail { grid-column: 3 / 5; color: var(--faint); font-size: 12.5px; line-height: 1.5; margin-top: 2px; }
-  .detail span { color: var(--dim); }
-  .empty { padding: 56px 0; text-align: center; color: var(--faint); }
-  footer { margin-top: 22px; color: var(--faint); font-size: 12px; }
-  footer a { color: var(--dim); }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  @media (max-width: 780px) {
-    header { position: static; backdrop-filter: none; -webkit-backdrop-filter: none; }
-    .wrap { padding: 0 14px; }
-    header { padding: 12px 0 10px; }
-    h1 { font-size: 19px; }
-    .stats { gap: 14px; margin: 8px 0 12px; }
-    .stat b { font-size: 17px; }
-    .head { display: none; }
-    .row {
-      grid-template-columns: minmax(0,1fr) auto;
-      grid-template-areas: "repo num" "title title" "state state" "age copy";
-      padding: 16px 2px; row-gap: 7px;
-    }
-    .title { font-size: 15.5px; }
-    .detail { grid-column: 1 / -1; }
-    .state { gap: 5px; }
-    .tag { font-size: 11.5px; padding: 3px 8px; }
-  }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-</style>
-</head>
-<body>
-<header>
-  <div class="wrap">
-    <div class="topline">
-      <h1>Daftar PR</h1>
-      <span class="stamp" id="stamp"></span>
-    </div>
-    <div class="stats" id="stats"></div>
-    <div class="controls">
-      <label class="search">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
-        <input id="q" type="search" placeholder="Cari nomor atau judul" autocomplete="off" spellcheck="false">
-        <span class="sr">Cari pull request</span>
-      </label>
-      <label class="toggle"><input type="checkbox" id="redonly"><span>Merah saja</span></label>
-      <div class="repoChips" id="repos"></div>
-    </div>
-  </div>
-</header>
-<main class="wrap">
-  <div class="head"><span>repo</span><span>pr</span><span>judul</span><span>butuh</span><span>menggantung</span><span></span></div>
-  <div id="list"></div>
-  <footer>Feed yang sama dipakai loop perbaikan: <a href="feed.json">feed.json</a></footer>
-</main>
-<script id="feedData" type="application/json">__FEED__</script>
-<script>
-(function () {
-  var feed = JSON.parse(document.getElementById("feedData").textContent);
-  var state = { q: "", repo: "all", redOnly: false };
-  var listEl = document.getElementById("list");
-  var statsEl = document.getElementById("stats");
-  var stampEl = document.getElementById("stamp");
-  var reposEl = document.getElementById("repos");
 
-  function hours(h) {
-    if (h == null) return "?";
-    if (h < 1) return Math.max(1, Math.round(h * 60)) + " menit";
-    if (h < 48) return Math.round(h) + " jam";
-    return Math.round(h / 24) + " hari";
-  }
-  function esc(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
-  function sortKey(p) { return -(p.priority || 0); }
 
-  function matches(p) {
-    if (state.repo !== "all" && p.repo !== state.repo) return false;
-    if (state.redOnly && !(p.failing_checks && p.failing_checks.length)) return false;
-    if (state.q) {
-      var q = state.q.toLowerCase();
-      if (String(p.number).indexOf(q) < 0 && p.title.toLowerCase().indexOf(q) < 0) return false;
-    }
-    return true;
-  }
+GROUPS = ["siap merge", "antri", "perlu fix", "perlu solve comments"]
 
-  function isGate(n) { return /required checks pass/i.test(n); }
-  function gateTag(n) {
-    return '<span class="tag red" title="' + esc(n) + ' — gerbang wajib: agregat dari semua check wajib, bukan check yang lolos">gerbang wajib</span>';
-  }
 
-  function chips(p) {
-    var out = [];
-    (p.failing_checks || []).slice(0, 3).forEach(function (n) {
-      out.push(isGate(n) ? gateTag(n) : '<span class="tag red" title="' + esc(n) + '">' + esc(n) + "</span>");
-    });
-    if ((p.failing_checks || []).length > 3) {
-      out.push('<span class="tag red">+' + (p.failing_checks.length - 3) + "</span>");
-    }
-    if (p.pending_checks && p.pending_checks.length) out.push('<span class="tag">' + p.pending_checks.length + " check jalan</span>");
-    if (p.unresolved_threads) out.push('<span class="tag amber">' + p.unresolved_threads + " thread</span>");
-    if ((p.needs || []).indexOf("rebase") >= 0) out.push('<span class="tag red">konflik</span>');
-    if (p.review_decision === "CHANGES_REQUESTED") out.push('<span class="tag amber">minta revisi</span>');
-    if (p.review_decision === "APPROVED") out.push('<span class="tag green">approved</span>');
-    if (p.draft) out.push('<span class="tag">draft</span>');
-    if (!out.length) out.push('<span class="tag green">bersih</span>');
-    return out.join("");
-  }
+def group_of(pr: dict) -> tuple[str, str]:
+    """One group and one line saying why. Every PR lands in exactly one."""
+    failing = pr["failing_checks"]
+    conflict = "rebase" in pr["needs"]
+    pending = pr["pending_checks"]
+    threads = pr["unresolved_threads"]
+    review = pr["review_decision"]
 
-  function detail(p) {
-    var parts = [];
-    var threads = p.threads || [];
-    if (threads.length) {
-      var t = threads.slice(0, 2).map(function (x) {
-        return (x.path ? esc(x.path) : "review") + (x.author ? " · " + esc(x.author) : "");
-      });
-      parts.push("<span>thread:</span> " + t.join(", ") + (threads.length > 2 ? " +" + (threads.length - 2) : ""));
-    }
-    var rest = (p.failing_checks || []).slice(3, 7).map(function (n) { return isGate(n) ? "gerbang wajib" : n; });
-    if (rest.length) {
-      parts.push("<span>check merah:</span> " + esc(rest.join(", ")));
-    }
-    if (!parts.length) return "";
-    return '<div class="detail">' + parts.join(" &nbsp;·&nbsp; ") + "</div>";
-  }
+    if failing or conflict:
+        bits = []
+        if failing:
+            head = ", ".join(failing[:3])
+            if len(failing) > 3:
+                head += f" +{len(failing) - 3}"
+            bits.append(f"{len(failing)} check merah: {head}")
+        if conflict:
+            bits.append("konflik dengan " + (pr.get("base_ref") or "base"))
+        return "perlu fix", " + ".join(bits)
 
-  function row(p) {
-    var red = p.failing_checks && p.failing_checks.length;
-    return '<div class="row">' +
-      '<span class="repo" title="' + esc(p.repo) + '">' + esc(p.repo) + "</span>" +
-      '<span class="num"><a href="' + esc(p.url) + '">#' + p.number + "</a></span>" +
-      '<a class="title" href="' + esc(p.url) + '" target="_blank" rel="noopener">' + esc(p.title) + "</a>" +
-      '<span class="state">' + chips(p) + "</span>" +
-      '<span class="age" title="dibuka ' + esc(p.created_at) + '">' + hours(p.age_hours) + "</span>" +
-      '<span class="copy"><button data-url="' + esc(p.url) + '" aria-label="Salin link PR #' + p.number + '">⧉</button></span>' +
-      detail(p) +
-    "</div>";
-  }
+    if threads or review == "CHANGES_REQUESTED":
+        if threads and review == "CHANGES_REQUESTED":
+            return "perlu solve comments", f"{threads} thread belum selesai + review minta perubahan"
+        if threads:
+            return "perlu solve comments", f"{threads} thread belum dijawab"
+        return "perlu solve comments", "review minta perubahan"
 
-  function renderStats(prs) {
-    var red = prs.filter(function (p) { return p.failing_checks && p.failing_checks.length; }).length;
-    var threads = prs.reduce(function (a, p) { return a + (p.unresolved_threads || 0); }, 0);
-    var conflicts = prs.filter(function (p) { return (p.needs || []).indexOf("rebase") >= 0; }).length;
-    var repos = {}; prs.forEach(function (p) { repos[p.repo] = 1; });
-    statsEl.innerHTML =
-      '<div class="stat"><b>' + prs.length + "</b>PR terbuka</div>" +
-      '<div class="stat hot"><b>' + red + "</b>check merah</div>" +
-      '<div class="stat"><b>' + threads + "</b>thread terbuka</div>" +
-      '<div class="stat"><b>' + conflicts + "</b>konflik</div>" +
-      '<div class="stat"><b>' + Object.keys(repos).length + "</b>repo</div>";
-  }
+    if pending:
+        return "antri", f"{len(pending)} check masih jalan"
+    if pr["draft"]:
+        return "antri", "masih draft"
+    if pr["mergeable"] == "UNKNOWN" or pr["merge_state"] in ("", "UNKNOWN"):
+        return "antri", "status merge belum dihitung GitHub"
+    if review == "REVIEW_REQUIRED":
+        return "antri", "nunggu review"
+    return "siap merge", "semua check hijau, 0 thread, tidak konflik"
 
-  function renderRepos(prs) {
-    var counts = { all: prs.length };
-    prs.forEach(function (p) { counts[p.repo] = (counts[p.repo] || 0) + 1; });
-    var names = Object.keys(counts).filter(function (n) { return n === "all" || counts[n]; });
-    names.sort(function (a, b) { return a === "all" ? -1 : b === "all" ? 1 : counts[b] - counts[a]; });
-    reposEl.innerHTML = names.map(function (n) {
-      return '<button class="chipbtn" data-repo="' + esc(n) + '" aria-pressed="' + (state.repo === n) + '">' +
-        (n === "all" ? "Semua" : esc(n)) + " " + counts[n] + "</button>";
-    }).join("");
-  }
 
-  function render() {
-    var prs = feed.prs.slice().sort(function (a, b) { return (b.priority || 0) - (a.priority || 0); });
-    renderStats(prs);
-    renderRepos(prs);
-    var shown = prs.filter(matches);
-    listEl.innerHTML = shown.length ? shown.map(row).join("") : '<div class="empty">Tidak ada PR yang cocok.</div>';
-    stampEl.textContent = "diperbarui " + new Date(feed.generated_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
-  }
-
-  document.getElementById("q").addEventListener("input", function (e) {
-    state.q = e.target.value.trim(); render();
-  });
-  document.getElementById("redonly").addEventListener("change", function (e) {
-    state.redOnly = e.target.checked; render();
-  });
-  reposEl.addEventListener("click", function (e) {
-    var b = e.target.closest("button[data-repo]");
-    if (!b) return;
-    state.repo = b.getAttribute("data-repo"); render();
-  });
-  listEl.addEventListener("click", function (e) {
-    var b = e.target.closest("button[data-url]");
-    if (!b) return;
-    var url = b.getAttribute("data-url");
-    function done() { b.textContent = "✓"; setTimeout(function () { b.textContent = "⧉"; }, 1200); }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(url).then(done, done);
-    } else {
-      var t = document.createElement("textarea"); t.value = url; document.body.appendChild(t);
-      t.select(); try { document.execCommand("copy"); } catch (err) {} document.body.removeChild(t); done();
-    }
-  });
-
-  render();
-
-  setInterval(function () {
-    fetch("feed.json?ts=" + Date.now(), { cache: "no-store" })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (next) {
-        if (next && next.generated_at && next.generated_at !== feed.generated_at) {
-          feed = next; render();
-        }
-      })
-      .catch(function () {});
-  }, 60000);
-})();
-</script>
-</body>
-</html>
-"""
+PAGE = (HERE / "page.html").read_text(encoding="utf-8")
 
 
 def render(feed: dict) -> str:
@@ -641,11 +390,27 @@ def render(feed: dict) -> str:
 
 
 def main() -> int:
+    global TOKEN
     if not TOKEN:
         print("no token", file=sys.stderr)
         return 1
     now = datetime.now(timezone.utc)
-    feed = collect(now)
+    try:
+        feed = collect(now)
+    except urllib.error.HTTPError as exc:
+        # A dead PAT must not leave the page frozen without saying so.
+        if exc.code in (401, 403) and REPO_TOKEN and REPO_TOKEN != TOKEN:
+            print(f"DASHBOARD_TOKEN rejected ({exc.code}); falling back to GITHUB_TOKEN", file=sys.stderr)
+            TOKEN = REPO_TOKEN
+            feed = collect(now)
+            feed["auth"] = {
+                "ok": False,
+                "note": f"DASHBOARD_TOKEN ditolak GitHub (HTTP {exc.code}). Hanya repo ini yang terbaca.",
+            }
+        else:
+            raise
+    else:
+        feed["auth"] = {"ok": True}
     for pr in feed["prs"]:
         pr["priority"] = priority(pr)
     OUT.mkdir(parents=True, exist_ok=True)
@@ -661,3 +426,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
