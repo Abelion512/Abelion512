@@ -6,125 +6,101 @@
 <meta name="color-scheme" content="dark">
 <title>PR · Abelion512</title>
 <style>
-  :root {
-    --bg: #0b0b0d; --surface: #141416; --line: #232326; --text: #f2f2f4;
-    --dim: #9a9aa1; --faint: #6b6b72; --accent: #0a84ff;
-    --red: #ff453a; --amber: #ff9f0a; --green: #30d158; --violet: #bf5af2;
-    --radius: 14px;
+  :root{--bg:#0b0b0d;--surface:#141416;--line:#232326;--text:#f2f2f4;--dim:#9a9aa1;--faint:#6b6b72;
+    --accent:#0a84ff;--red:#ff453a;--amber:#ff9f0a;--green:#30d158;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--text)}
+  body{font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;padding-bottom:28px}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 14px}
+  header{position:sticky;top:0;z-index:6;background:color-mix(in srgb,var(--bg) 94%,transparent);
+    backdrop-filter:saturate(160%) blur(16px);-webkit-backdrop-filter:saturate(160%) blur(16px);
+    border-bottom:1px solid var(--line);padding:8px 0 7px}
+  .bar{display:flex;align-items:baseline;gap:8px;min-width:0}
+  h1{font-size:15px;margin:0;font-weight:650;letter-spacing:-.01em;flex:0 0 auto}
+  .counts{color:var(--dim);font-size:11.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .counts b{color:var(--text);font-weight:600}
+  .counts .hot{color:#ff8a80}
+  .stamp{color:var(--faint);font-size:11px;margin-left:auto;flex:0 0 auto;font-variant-numeric:tabular-nums}
+  .stamp.stale{color:#ffc266}
+  .filters{display:flex;gap:7px;margin-top:7px}
+  .search{position:relative;flex:1 1 auto;min-width:0}
+  .search input{width:100%;background:var(--surface);border:1px solid transparent;color:var(--text);
+    border-radius:9px;padding:7px 10px 7px 28px;font-size:14px;outline:none;-webkit-appearance:none}
+  .search input:focus{border-color:#3a3a3f}
+  .search svg{position:absolute;left:9px;top:9px;opacity:.5}
+  select#repo{background:var(--surface);color:var(--text);border:1px solid transparent;border-radius:9px;
+    padding:7px 8px;font-size:13px;font-family:inherit;max-width:40%;outline:none}
+  @media (max-width:430px){ .search input{padding-left:26px} .search svg{left:8px} }
+  .toggle{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);white-space:nowrap;cursor:pointer}
+  .toggle input{appearance:none;-webkit-appearance:none;width:34px;height:20px;border-radius:999px;
+    background:#2a2a2e;position:relative;margin:0;cursor:pointer;transition:background .18s}
+  .toggle input::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;
+    background:#fff;transition:transform .18s}
+  .toggle input:checked{background:var(--accent)}
+  .toggle input:checked::after{transform:translateX(14px)}
+  .banner{margin:9px 0 0;padding:9px 11px;border-radius:10px;font-size:12.5px;line-height:1.4;
+    background:rgba(255,159,10,.12);color:#ffc266;border:1px solid rgba(255,159,10,.25)}
+  .banner.bad{background:rgba(255,69,58,.12);color:#ff8a80;border-color:rgba(255,69,58,.28)}
+  .sep{display:flex;align-items:center;gap:8px;padding:14px 2px 6px;color:var(--faint);
+    font-size:10.5px;letter-spacing:.08em;text-transform:uppercase}
+  .sep::after{content:"";flex:1;height:1px;background:var(--line)}
+  .row{display:grid;gap:2px 10px;padding:11px 2px 10px;border-bottom:1px solid var(--line);
+    grid-template-columns:minmax(0,1fr) auto}
+  .row:hover{background:#101013}
+  .act{font-size:13px;font-weight:620;color:var(--text);display:flex;gap:7px;align-items:baseline;min-width:0}
+  .act .dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto;margin-top:5px;background:var(--faint)}
+  .a-merge .dot{background:var(--green)} .a-fix .dot{background:var(--red)}
+  .a-comments .dot{background:var(--amber)} .a-antri .dot{background:var(--accent)}
+  .act .txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .meta{color:var(--faint);font-size:11.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .meta a{color:var(--faint);text-decoration:none}
+  .title{grid-column:1/-1;color:var(--text);text-decoration:none;font-size:14.5px;line-height:1.3;overflow-wrap:anywhere}
+  .title:hover{text-decoration:underline;text-underline-offset:3px}
+  .tags{grid-column:1/-1;display:flex;gap:5px;flex-wrap:wrap;margin-top:3px}
+  .tag{font-size:11px;padding:2px 7px;border-radius:999px;background:#232326;color:var(--dim);
+    max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tag.red{background:rgba(255,69,58,.16);color:#ff8a80}
+  .tag.amber{background:rgba(255,159,10,.16);color:#ffc266}
+  .tag.green{background:rgba(48,209,88,.14);color:#6fe28b}
+  .tag.blue{background:rgba(10,132,255,.16);color:#7cb8ff}
+  .act.bare{display:none}
+  @media (min-width:761px){ .act.bare{display:flex} }
+  .loop{margin-top:26px;border-top:1px solid var(--line);padding-top:12px}
+  .loop h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:0 0 3px}
+  .loop p{color:var(--faint);font-size:12px;margin:0 0 8px}
+  .actrow{display:grid;grid-template-columns:52px minmax(0,1fr) 62px;gap:8px;padding:7px 2px;
+    border-bottom:1px solid var(--line);font-size:12px;color:var(--dim)}
+  .actrow .t{color:var(--faint);font-variant-numeric:tabular-nums}
+  .actrow .r{text-align:right}
+  .ok{color:#6fe28b}.no{color:#ff8a80}.skip{color:#ffc266}
+  footer{margin-top:18px;color:var(--faint);font-size:11.5px}
+  footer a{color:var(--dim)}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  @media (min-width:761px){
+    .row{grid-template-columns:200px minmax(0,1fr) auto;align-items:baseline;
+      grid-template-areas:"act title meta" "act tags tags"}
+    .row{min-height:54px}
+    .row.bare{grid-template-columns:22px minmax(0,1fr) auto}
+    .act{grid-area:act} .title{grid-area:title} .tags{grid-area:tags;margin-top:4px}
+    .meta{grid-area:meta}
+    .act .txt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; background: var(--bg); color: var(--text); }
-  body { font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
-    padding: 0 0 40px; -webkit-font-smoothing: antialiased; }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
-  header { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 90%, transparent);
-    backdrop-filter: saturate(160%) blur(18px); -webkit-backdrop-filter: saturate(160%) blur(18px);
-    border-bottom: 1px solid var(--line); padding: 14px 0 10px; }
-  .topline { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-  h1 { font-size: 20px; letter-spacing: -0.02em; margin: 0; font-weight: 650; }
-  .stamp { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .stamp.stale { color: #ffc266; }
-  .stats { display: flex; gap: 16px; margin: 8px 0 10px; flex-wrap: wrap; }
-  .stat { font-size: 12px; color: var(--dim); }
-  .stat b { display: block; font-size: 18px; color: var(--text); font-weight: 620; letter-spacing: -0.01em; }
-  .stat.hot b { color: var(--red); }
-  .stat.warn b { color: var(--amber); }
-  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  .search { position: relative; flex: 1 1 200px; min-width: 150px; }
-  .search input { width: 100%; background: var(--surface); border: 1px solid transparent; color: var(--text);
-    border-radius: 11px; padding: 9px 12px 9px 32px; font-size: 15px; outline: none; -webkit-appearance: none; }
-  .search input:focus { border-color: #3a3a3f; }
-  .search svg { position: absolute; left: 10px; top: 10px; opacity: .5; }
-  .repoChips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0; scrollbar-width: none; flex: 1 1 100%; }
-  .repoChips::-webkit-scrollbar { display: none; }
-  .chipbtn { border: 0; background: var(--surface); color: var(--dim); border-radius: 999px; padding: 7px 12px;
-    font-size: 13px; white-space: nowrap; cursor: pointer; font-family: inherit; transition: color .15s, background .15s; }
-  .chipbtn[aria-pressed="true"] { background: #2a2a2e; color: var(--text); }
-  .toggle { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--dim);
-    cursor: pointer; user-select: none; white-space: nowrap; }
-  .toggle input { appearance: none; -webkit-appearance: none; width: 38px; height: 22px; border-radius: 999px;
-    background: #2a2a2e; position: relative; cursor: pointer; transition: background .18s; margin: 0; }
-  .toggle input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px;
-    border-radius: 50%; background: #fff; transition: transform .18s; }
-  .toggle input:checked { background: var(--accent); }
-  .toggle input:checked::after { transform: translateX(16px); }
-  .banner { margin: 14px 0 0; padding: 11px 13px; border-radius: 12px; font-size: 13px; line-height: 1.45;
-    background: rgba(255,159,10,.12); color: #ffc266; border: 1px solid rgba(255,159,10,.25); }
-  .banner.bad { background: rgba(255,69,58,.12); color: #ff8a80; border-color: rgba(255,69,58,.28); }
-  .banner b { color: inherit; }
-  .group { margin-top: 26px; }
-  .groupHead { display: flex; align-items: center; gap: 9px; padding: 0 4px 8px; border-bottom: 1px solid var(--line); }
-  .groupHead h2 { font-size: 13px; letter-spacing: .07em; text-transform: uppercase; color: var(--dim);
-    margin: 0; font-weight: 620; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: 0 0 auto; }
-  .g-siap .dot { background: var(--green); } .g-antri .dot { background: var(--accent); }
-  .g-fix .dot { background: var(--red); } .g-comments .dot { background: var(--amber); }
-  .count { margin-left: auto; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .row { display: grid; gap: 3px 10px; padding: 13px 4px 12px; border-bottom: 1px solid var(--line);
-    grid-template-columns: 104px 52px minmax(0,1fr) 66px 30px;
-    grid-template-areas: "repo num title age copy" "repo num reason reason copy" "repo num state state copy"; }
-  .row:hover { background: #101013; }
-  .repo { grid-area: repo; color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .num { grid-area: num; color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
-  .num a { color: inherit; text-decoration: none; }
-  .title { grid-area: title; color: var(--text); text-decoration: none; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
-  .title:hover { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
-  .reason { grid-area: reason; color: var(--faint); font-size: 12.5px; overflow-wrap: anywhere; }
-  .reason b { color: var(--dim); font-weight: 560; }
-  .state { grid-area: state; display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
-  .age { grid-area: age; color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .copy { grid-area: copy; }
-  .copy button { border: 0; background: transparent; color: var(--faint); cursor: pointer; padding: 2px 3px;
-    border-radius: 8px; font-size: 12px; font-family: inherit; }
-  .copy button:hover { color: var(--text); background: #232326; }
-  .tag { font-size: 11.5px; padding: 3px 8px; border-radius: 999px; background: #232326; color: var(--dim);
-    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tag.red { background: rgba(255,69,58,.16); color: #ff8a80; }
-  .tag.amber { background: rgba(255,159,10,.16); color: #ffc266; }
-  .tag.green { background: rgba(48,209,88,.14); color: #6fe28b; }
-  .tag.blue { background: rgba(10,132,255,.16); color: #7cb8ff; }
-  .tag.violet { background: rgba(191,90,242,.16); color: #d9a4ff; }
-  .none { padding: 16px 4px 4px; color: var(--faint); font-size: 13px; }
-  .loop { margin-top: 34px; border-top: 1px solid var(--line); padding-top: 14px; }
-  .loop h2 { font-size: 13px; letter-spacing: .07em; text-transform: uppercase; color: var(--dim); margin: 0 0 4px; }
-  .loop p { color: var(--faint); font-size: 12px; margin: 0 0 10px; }
-  .act { display: grid; grid-template-columns: 58px 118px minmax(0,1fr) 74px; gap: 10px; padding: 8px 4px;
-    border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--dim); }
-  .act .t { color: var(--faint); font-variant-numeric: tabular-nums; }
-  .act .w { color: var(--text); }
-  .act .r { text-align: right; }
-  .act .ok { color: #6fe28b; } .act .no { color: #ff8a80; } .act .skip { color: #ffc266; }
-  footer { margin-top: 26px; color: var(--faint); font-size: 12px; }
-  footer a { color: var(--dim); }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  @media (max-width: 760px) {
-    header { position: static; backdrop-filter: none; -webkit-backdrop-filter: none; padding: 12px 0 10px; }
-    .wrap { padding: 0 14px; }
-    h1 { font-size: 18px; }
-    .stats { gap: 13px; }
-    .stat b { font-size: 16px; }
-    .row { grid-template-columns: minmax(0,1fr) auto; grid-template-areas: "repo num" "title title" "reason reason" "state state" "age copy";
-      padding: 14px 2px; row-gap: 6px; }
-    .title { font-size: 15.5px; }
-    .act { grid-template-columns: 46px minmax(0,1fr) 66px; }
-    .act .w { grid-column: 2 / -1; }
-  }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 <header>
   <div class="wrap">
-    <div class="topline"><h1>Daftar PR</h1><span class="stamp" id="stamp"></span></div>
-    <div class="stats" id="stats"></div>
-    <div class="controls">
+    <div class="bar"><h1>PR</h1><span class="counts" id="counts"></span><span class="stamp" id="stamp"></span></div>
+    <div class="filters">
       <label class="search">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
-        <input id="q" type="search" placeholder="Cari nomor atau judul" autocomplete="off" spellcheck="false">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+        <input id="q" type="search" placeholder="Cari PR" autocomplete="off" spellcheck="false">
         <span class="sr">Cari pull request</span>
       </label>
-      <label class="toggle"><input type="checkbox" id="redonly"><span>Merah saja</span></label>
-      <div class="repoChips" id="repos"></div>
+      <select id="repo" aria-label="Filter repo"></select>
+      <label class="toggle"><input type="checkbox" id="redonly"><span>merah</span></label>
     </div>
     <div id="banner"></div>
   </div>
@@ -142,16 +118,12 @@
 <script>
 (function () {
   var feed = JSON.parse(document.getElementById("feedData").textContent);
-  var GROUPS = ["siap merge", "antri", "perlu fix", "perlu solve comments"];
-  var GCLASS = { "siap merge": "g-siap", "antri": "g-antri", "perlu fix": "g-fix", "perlu solve comments": "g-comments" };
-  var listEl = document.getElementById("list"), statsEl = document.getElementById("stats");
-  var stampEl = document.getElementById("stamp"), reposEl = document.getElementById("repos");
+  var listEl = document.getElementById("list"), countsEl = document.getElementById("counts");
+  var stampEl = document.getElementById("stamp"), repoEl = document.getElementById("repo");
   var bannerEl = document.getElementById("banner"), actionsEl = document.getElementById("actions");
   var loopNoteEl = document.getElementById("loopnote"), qEl = document.getElementById("q");
   var redEl = document.getElementById("redonly");
 
-  // URL is the source of truth for the filter; localStorage is only the
-  // fallback when the URL carries nothing.
   var saved = {};
   try { saved = JSON.parse(localStorage.getItem("prdash") || "{}") || {}; } catch (e) { saved = {}; }
   var state = { q: "", repo: "all", redOnly: false };
@@ -168,12 +140,9 @@
     if (state.q) p.set("q", state.q);
     if (state.redOnly) p.set("red", "1");
     var url = location.pathname + (p.toString() ? "?" + p.toString() : "");
-    try {
-      if (push) history.pushState({}, "", url); else history.replaceState({}, "", url);
-    } catch (e) {}
+    try { if (push) history.pushState({}, "", url); else history.replaceState({}, "", url); } catch (e) {}
     try { localStorage.setItem("prdash", JSON.stringify(state)); } catch (e) {}
   }
-
   function esc(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -181,17 +150,44 @@
   }
   function hours(h) {
     if (h == null) return "?";
-    if (h < 1) return Math.max(1, Math.round(h * 60)) + " mnt";
-    if (h < 48) return Math.round(h) + " jam";
-    return Math.round(h / 24) + " hr";
+    if (h < 1) return Math.max(1, Math.round(h * 60)) + "m";
+    if (h < 48) return Math.round(h) + "j";
+    return Math.round(h / 24) + "h";
   }
   function ago(iso) {
     if (!iso) return "?";
     var s = (Date.now() - new Date(iso).getTime()) / 1000;
-    if (s < 90) return Math.round(s) + " detik lalu";
-    if (s < 5400) return Math.round(s / 60) + " menit lalu";
+    if (s < 90) return Math.round(s) + " dtk lalu";
+    if (s < 5400) return Math.round(s / 60) + " mnt lalu";
     if (s < 172800) return Math.round(s / 3600) + " jam lalu";
     return Math.round(s / 86400) + " hari lalu";
+  }
+
+  // The next action, as a phrase he can execute. Never a bare number.
+  function action(p) {
+    var f = p.failing_checks || [], t = p.unresolved_threads || 0;
+    var conflict = (p.needs || []).indexOf("rebase") >= 0;
+    // In the merge group the section header already says the action, so the
+    // row stays quiet instead of repeating it eight times.
+    if (p.group === "siap merge") return { k: "merge", cls: "a-merge", txt: "" };
+    if (f.length === 1 && !t && !conflict) return { k: "fix", cls: "a-fix", txt: "fix 1 check: " + f[0] };
+    if (f.length > 1) return { k: "fix", cls: "a-fix", txt: "fix " + f.length + " check: " + f.slice(0, 2).join(", ") + (f.length > 2 ? " +" + (f.length - 2) : "") };
+    if (conflict && !t && !f.length) return { k: "fix", cls: "a-fix", txt: "rebase ke " + (p.base_ref || "base") };
+    if (t && !f.length && !conflict) return { k: "comments", cls: "a-comments", txt: "resolve " + t + " thread" };
+    if (t && conflict) return { k: "comments", cls: "a-comments", txt: "rebase + resolve " + t + " thread" };
+    if (p.group === "antri") {
+      if (p.pending_checks && p.pending_checks.length) return { k: "antri", cls: "a-antri", txt: "tunggu " + p.pending_checks.length + " check jalan" };
+      if (p.draft) return { k: "antri", cls: "a-antri", txt: "buka draft kalau siap" };
+      return { k: "antri", cls: "a-antri", txt: "tunggu review" };
+    }
+    return { k: "agent", cls: "a-fix", txt: p.group_reason || "perlu dikerjakan" };
+  }
+  function rank(p) {
+    var a = action(p).k;
+    if (a === "merge") return 0;
+    if (a === "fix" || a === "comments") return 1;
+    if (a === "antri") return 2;
+    return 3;
   }
   function matches(p) {
     if (state.repo !== "all" && p.repo !== state.repo) return false;
@@ -202,71 +198,70 @@
     }
     return true;
   }
-  function chips(p) {
-    var out = [];
-    (p.failing_checks || []).slice(0, 3).forEach(function (n) {
+  // Only tags that the action column does not already say. Repeating a check
+  // name in both places is noise.
+  function tags(p, actText) {
+    var out = [], said = actText || "";
+    var rest = (p.failing_checks || []).filter(function (n) { return said.indexOf(n.slice(0, 12)) < 0; });
+    rest.slice(0, 2).forEach(function (n) {
       out.push('<span class="tag red" title="' + esc(n) + '">' + esc(n) + "</span>");
     });
-    if ((p.failing_checks || []).length > 3) out.push('<span class="tag red">+' + (p.failing_checks.length - 3) + "</span>");
-    if (p.pending_checks && p.pending_checks.length) out.push('<span class="tag blue">' + p.pending_checks.length + " check jalan</span>");
-    if (p.unresolved_threads) out.push('<span class="tag amber">' + p.unresolved_threads + " thread</span>");
-    if ((p.needs || []).indexOf("rebase") >= 0) out.push('<span class="tag red">konflik</span>');
-    if (p.review_decision === "CHANGES_REQUESTED") out.push('<span class="tag amber">minta revisi</span>');
+    if (rest.length > 2) out.push('<span class="tag red">+' + (rest.length - 2) + "</span>");
+    if (p.unresolved_threads && said.indexOf("thread") < 0) {
+      out.push('<span class="tag amber">' + p.unresolved_threads + " thread</span>");
+    }
+    if ((p.needs || []).indexOf("rebase") >= 0 && said.indexOf("rebase") < 0) {
+      out.push('<span class="tag red">konflik</span>');
+    }
+    if (p.draft && said.indexOf("draft") < 0) out.push('<span class="tag">draft</span>');
     if (p.review_decision === "APPROVED") out.push('<span class="tag green">approved</span>');
-    if (p.draft) out.push('<span class="tag">draft</span>');
     return out.join("");
   }
   function row(p) {
-    return '<div class="row">' +
-      '<span class="repo" title="' + esc(p.repo) + '">' + esc(p.repo) + "</span>" +
-      '<span class="num"><a href="' + esc(p.url) + '" target="_blank" rel="noopener">#' + p.number + "</a></span>" +
+    var a = action(p);
+    var t = tags(p, a.txt);
+    return '<div class="row' + (a.txt ? '' : ' bare') + '">' +
+      '<div class="act ' + a.cls + (a.txt ? '' : ' bare') + '"' + (a.txt ? ' title="' + esc(a.txt) + '"' : "") + '>' +
+        '<span class="dot"></span>' + (a.txt ? '<span class="txt">' + esc(a.txt) + "</span>" : "") + "</div>" +
       '<a class="title" href="' + esc(p.url) + '" target="_blank" rel="noopener">' + esc(p.title) + "</a>" +
-      '<span class="age" title="dibuka ' + esc(p.created_at) + '">' + hours(p.age_hours) + "</span>" +
-      '<span class="copy"><button data-url="' + esc(p.url) + '" aria-label="Salin link PR #' + p.number + '">⧉</button></span>' +
-      '<div class="reason"><b>' + esc(p.group_reason || "") + "</b></div>" +
-      '<span class="state">' + chips(p) + "</span>" +
+      '<span class="meta"><a href="' + esc(p.url) + '" target="_blank" rel="noopener">' + esc(p.repo) + " #" + p.number + "</a> · " + hours(p.age_hours) + "</span>" +
+      (t ? '<span class="tags">' + t + "</span>" : "") +
     "</div>";
   }
-  function renderStats(prs) {
-    var red = prs.filter(function (p) { return p.failing_checks && p.failing_checks.length; }).length;
-    var threads = prs.reduce(function (a, p) { return a + (p.unresolved_threads || 0); }, 0);
-    var conflicts = prs.filter(function (p) { return (p.needs || []).indexOf("rebase") >= 0; }).length;
-    var repos = {}; prs.forEach(function (p) { repos[p.repo] = 1; });
-    statsEl.innerHTML =
-      '<div class="stat"><b>' + prs.length + "</b>PR terbuka</div>" +
-      '<div class="stat hot"><b>' + red + "</b>check merah</div>" +
-      '<div class="stat"><b>' + threads + "</b>thread terbuka</div>" +
-      '<div class="stat warn"><b>' + conflicts + "</b>konflik</div>" +
-      '<div class="stat"><b>' + Object.keys(repos).length + "</b>repo</div>";
+  function renderCounts(prs) {
+    var merge = 0, work = 0, agent = 0, conflict = 0;
+    prs.forEach(function (p) {
+      var k = action(p).k;
+      if (k === "merge") merge++;
+      else if (k === "fix" || k === "comments") work++;
+      else if (k === "agent") agent++;
+      if ((p.needs || []).indexOf("rebase") >= 0) conflict++;
+    });
+    countsEl.innerHTML = '<b>' + merge + "</b> merge · <b>" + work + "</b> bisa · <b>" + agent + "</b> agent" +
+      (conflict ? ' · <span class="hot">' + conflict + "</span> konflik" : "");
   }
   function renderRepos(prs) {
     var counts = { all: prs.length };
     prs.forEach(function (p) { counts[p.repo] = (counts[p.repo] || 0) + 1; });
     var names = Object.keys(counts).filter(function (n) { return n === "all" || counts[n]; });
     names.sort(function (a, b) { return a === "all" ? -1 : b === "all" ? 1 : counts[b] - counts[a]; });
-    // A repo picked earlier that has no PRs any more stays visible and stays
-    // selected, marked as gone. It never silently falls back to Semua.
-    var gone = state.repo !== "all" && !counts[state.repo];
-    var html = names.map(function (n) {
-      return '<button class="chipbtn" data-repo="' + esc(n) + '" aria-pressed="' + (state.repo === n) + '">' +
-        (n === "all" ? "Semua" : esc(n)) + " " + counts[n] + "</button>";
-    }).join("");
-    if (gone) {
-      html += '<button class="chipbtn" data-repo="' + esc(state.repo) + '" aria-pressed="true" title="repo ini tidak punya PR terbuka lagi">' +
-        esc(state.repo) + ' <span style="color:#ffc266">tidak ada lagi</span></button>';
+    var opts = names.map(function (n) {
+      return '<option value="' + esc(n) + '"' + (state.repo === n ? " selected" : "") + ">" +
+        (n === "all" ? "Semua repo (" + counts.all + ")" : esc(n) + " (" + counts[n] + ")") + "</option>";
+    });
+    if (state.repo !== "all" && !counts[state.repo]) {
+      opts.push('<option value="' + esc(state.repo) + '" selected>' + esc(state.repo) + " (tidak ada lagi)</option>");
     }
-    reposEl.innerHTML = html;
+    repoEl.innerHTML = opts.join("");
   }
   function renderBanner() {
     var ageMin = (Date.now() - new Date(feed.generated_at).getTime()) / 60000;
     var html = "";
     if (feed.auth && feed.auth.ok === false) {
-      html += '<div class="banner bad"><b>Data tidak lengkap.</b> ' + esc(feed.auth.note) +
-        " Perbaiki secret DASHBOARD_TOKEN.</div>";
+      html += '<div class="banner bad"><b>Data tidak lengkap.</b> ' + esc(feed.auth.note) + " Perbaiki secret DASHBOARD_TOKEN.</div>";
     }
     if (ageMin > 45) {
-      html += '<div class="banner"><b>Data basi ' + Math.round(ageMin) + " menit.</b> Build terakhir " +
-        esc(ago(feed.generated_at)) + "; refresh otomatis seharusnya jalan tiap 10 menit. Cek tab Actions.</div>";
+      html += '<div class="banner"><b>Data basi ' + Math.round(ageMin) + " menit.</b> Build terakhir " + esc(ago(feed.generated_at)) + ".</div>";
     }
     bannerEl.innerHTML = html;
   }
@@ -274,60 +269,48 @@
     var acts = feed.loop_actions || [];
     loopNoteEl.textContent = acts.length
       ? "Terakhir dicek " + ago(feed.loop_checked_at) + ". Tiap aksi dan yang tidak bisa otomatis dicatat di sini."
-      : "Belum ada aksi tercatat. Loop jalan tiap 20 menit dan mencatat apa pun yang dia lakukan.";
+      : "Belum ada aksi tercatat.";
     actionsEl.innerHTML = acts.map(function (a) {
       var cls = a.result === "ok" ? "ok" : a.result === "skip" ? "skip" : "no";
-      return '<div class="act"><span class="t">' + esc(ago(a.at)) + "</span>" +
-        '<span class="w">' + esc(a.repo) + " #" + esc(a.number) + "</span>" +
-        "<span>" + esc(a.action) + (a.detail ? " · " + esc(a.detail) : "") + "</span>" +
+      return '<div class="actrow"><span class="t">' + esc(ago(a.at)) + "</span>" +
+        "<span>" + esc(a.repo) + " #" + esc(a.number) + " · " + esc(a.action) + (a.detail ? " · " + esc(a.detail) : "") + "</span>" +
         '<span class="r ' + cls + '">' + esc(a.result) + "</span></div>";
     }).join("");
   }
   function stamp() {
-    stampEl.textContent = "diperbarui " + ago(feed.generated_at) + " · " +
+    stampEl.textContent = ago(feed.generated_at) + " · " +
       new Date(feed.generated_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
     stampEl.className = "stamp" + ((Date.now() - new Date(feed.generated_at).getTime()) > 45 * 60000 ? " stale" : "");
   }
   function render() {
-    var prs = feed.prs.slice().sort(function (a, b) { return (b.priority || 0) - (a.priority || 0); });
-    renderStats(prs); renderRepos(prs); renderBanner(); renderActions(); stamp();
-    var shown = prs.filter(matches);
-    var html = "";
-    GROUPS.forEach(function (g) {
-      var inGroup = shown.filter(function (p) { return p.group === g; });
-      html += '<section class="group ' + GCLASS[g] + '"><div class="groupHead"><span class="dot"></span>' +
-        "<h2>" + esc(g) + '</h2><span class="count">' + inGroup.length + "</span></div>" +
-        (inGroup.length ? inGroup.map(row).join("") : '<div class="none">tidak ada</div>') + "</section>";
+    var prs = feed.prs.slice().sort(function (a, b) {
+      var d = rank(a) - rank(b);
+      if (d) return d;
+      return (b.priority || 0) - (a.priority || 0);
     });
-    listEl.innerHTML = shown.length ? html : '<div class="none">Tidak ada PR yang cocok.</div>';
+    renderCounts(prs); renderRepos(prs); renderBanner(); renderActions(); stamp();
+    var shown = prs.filter(matches);
+    if (!shown.length) { listEl.innerHTML = '<div class="none">Tidak ada PR yang cocok.</div>'; return; }
+    var html = "", lastRank = -1, labels = { 0: "bisa di-merge sekarang", 1: "satu langkah lagi", 2: "antre", 3: "perlu agent" };
+    shown.forEach(function (p) {
+      var r = rank(p);
+      if (r !== lastRank) { html += '<div class="sep">' + labels[r] + "</div>"; lastRank = r; }
+      html += row(p);
+    });
+    listEl.innerHTML = html;
   }
 
   qEl.addEventListener("input", function (e) { state.q = e.target.value.trim(); toUrl(false); render(); });
   redEl.addEventListener("change", function (e) { state.redOnly = e.target.checked; toUrl(false); render(); });
-  reposEl.addEventListener("click", function (e) {
-    var b = e.target.closest("button[data-repo]"); if (!b) return;
-    var next = b.getAttribute("data-repo");
-    var push = next !== state.repo;
+  repoEl.addEventListener("change", function (e) {
+    var next = e.target.value, push = next !== state.repo;
     state.repo = next; toUrl(push); render();
   });
-  listEl.addEventListener("click", function (e) {
-    var b = e.target.closest("button[data-url]"); if (!b) return;
-    var url = b.getAttribute("data-url");
-    function done() { b.textContent = "✓"; setTimeout(function () { b.textContent = "⧉"; }, 1200); }
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, done);
-    else { var t = document.createElement("textarea"); t.value = url; document.body.appendChild(t); t.select();
-      try { document.execCommand("copy"); } catch (err) {} document.body.removeChild(t); done(); }
-  });
-  window.addEventListener("popstate", function () { fromUrl(); qEl.value = state.q; redEl.checked = state.redOnly; render(); });
+  window.addEventListener("popstate", function () { fromUrl(); syncInputs(); render(); });
+  function syncInputs() { qEl.value = state.q; redEl.checked = state.redOnly; }
 
-  fromUrl();
-  qEl.value = state.q;
-  redEl.checked = state.redOnly;
-  render();
+  fromUrl(); syncInputs(); render();
 
-  // The page keeps itself current: it pulls feed.json itself every 15 seconds
-  // and re-renders in place, so filters, scroll position and the selected repo
-  // survive. No full reload, ever.
   function tick() {
     fetch("feed.json?ts=" + Date.now(), { cache: "no-store" })
       .then(function (r) { return r.ok ? r.json() : null; })
