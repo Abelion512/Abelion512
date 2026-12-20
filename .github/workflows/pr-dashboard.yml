@@ -1,16 +1,31 @@
 name: PR dashboard
 
+# Refresh proof lives in the Actions tab: every run prints the token check,
+# the collector's summary and the loop's per-PR actions, and the page shows
+# the generated_at it was built from.
+#
+# Three independent refresh paths, so one dead path cannot freeze the page:
+#   1. schedule (every 10 min)  - GitHub does deliver these; runs #47-#49 on
+#      19-20 Dec were all schedule events. They failed on a dead PAT, not on
+#      delivery.
+#   2. events in this repo      - pull_request, reviews, review comments,
+#      check_suite, issue_comment, push, dispatch.
+#   3. pings from other repos   - repository_dispatch (pr-status) sent by
+#      pr-dashboard-ping.yml in each watched repo.
+#
+# GitHub auto-disables a schedule after 60 days without repository activity,
+# so the last step commits a heartbeat when the repo has been quiet for 30
+# days. Pushes made with GITHUB_TOKEN do not start other workflows, so this
+# file deploys the page itself in the same run instead of relying on a second
+# workflow being triggered by the loop's commit.
+
 on:
-  # Verified 2026-12-15: GitHub has not delivered a single schedule event to
-  # this repo's workflows (probe with */5 and */15, 12h, zero runs). Kept
-  # anyway because it costs nothing, but the real safety net is the fix loop
-  # dispatching a rebuild when feed.json is stale. See pr-dashboard/loop.md.
   schedule:
-    - cron: "*/5 * * * *"
-    - cron: "17 3 * * *"           # daily long-stop, off the hour
+    - cron: "*/10 * * * *"
+    - cron: "23 4 * * *"
   workflow_dispatch:
   repository_dispatch:
-    types: [pr-status]             # pinged by every watched repo
+    types: [pr-status]
   push:
     branches: [serenity]
     paths:
@@ -20,9 +35,15 @@ on:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, edited, closed]
   pull_request_review:
     types: [submitted, edited, dismissed]
+  pull_request_review_comment:
+    types: [created, edited, deleted]
+  check_suite:
+    types: [completed]
+  issue_comment:
+    types: [created, edited, deleted]
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -40,10 +61,62 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Check the dashboard token
+        env:
+          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+        run: |
+          echo "run reason: ${{ github.event_name }} at $(date -u +%FT%TZ)"
+          code=$(curl -s -o /tmp/me.json -w '%{http_code}' -H "Authorization: Bearer $DASHBOARD_TOKEN" https://api.github.com/user)
+          echo "DASHBOARD_TOKEN check: HTTP $code"
+          if [ "$code" != "200" ]; then
+            echo "::warning::DASHBOARD_TOKEN ditolak GitHub (HTTP $code). Halaman tetap dibangun, tapi hanya repo ini yang terbaca sampai secret diganti dengan PAT yang masih hidup."
+          fi
+
       - name: Collect PR state
         env:
           GH_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 pr-dashboard/collect.py
+
+      - name: Act on red checks, conflicts and threads
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 pr-dashboard/loop.py
+
+      - name: Record the loop log
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch'
+        run: |
+          git config user.name "pr-dashboard loop"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- pr-dashboard/loop-log.json; then
+            echo "loop log unchanged"
+            exit 0
+          fi
+          git add pr-dashboard/loop-log.json
+          git commit -m "loop: catat aksi $(date -u +%FT%TZ) [skip ci]"
+          git push
+
+      - name: Rebuild after the loop acted
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 pr-dashboard/collect.py
+
+      - name: Keep the schedule alive
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          last=$(git log -1 --format=%ct)
+          now=$(date +%s)
+          days=$(( (now - last) / 86400 ))
+          echo "last commit ${days}d ago"
+          if [ "$days" -lt 30 ]; then exit 0; fi
+          date -u > pr-dashboard/.alive
+          git add pr-dashboard/.alive
+          git commit -m "chore: heartbeat supaya schedule tidak dimatikan [skip ci]"
+          git push
 
       - name: Keep the profile image online
         run: cp -f public/abelion.png pr-dashboard/dist/ 2>/dev/null || true
@@ -56,7 +129,7 @@ jobs:
 
   deploy:
     needs: build
-    if: github.event_name != 'pull_request' && github.event_name != 'pull_request_review'
+    if: github.event_name != 'pull_request' && github.event_name != 'pull_request_review' && github.event_name != 'pull_request_review_comment'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
