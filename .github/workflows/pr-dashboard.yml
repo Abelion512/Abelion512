@@ -53,6 +53,13 @@ concurrency:
 
 jobs:
   build:
+    # A workflow run creates its own check suite, so an unfiltered check_suite
+    # trigger would rebuild forever. Only other apps' suites (CodeQL, Sonar,
+    # Kilo) and PR-attached suites may start a build.
+    if: >-
+      github.event_name != 'check_suite' ||
+      (github.event.check_suite.app.slug != 'github-actions' &&
+       github.event.check_suite.pull_requests[0] != null)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
