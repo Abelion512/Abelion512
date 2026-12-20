@@ -352,15 +352,17 @@ def group_of(pr: dict) -> tuple[str, str]:
     threads = pr["unresolved_threads"]
     review = pr["review_decision"]
 
-    if failing or conflict:
+    # A conflict outranks a red check: a conflicted PR cannot be merged at all,
+    # so whatever its checks say is irrelevant until the conflict is gone.
+    if conflict or failing:
         bits = []
+        if conflict:
+            bits.append("konflik dengan " + (pr.get("base_ref") or "base"))
         if failing:
             head = ", ".join(failing[:3])
             if len(failing) > 3:
                 head += f" +{len(failing) - 3}"
             bits.append(f"{len(failing)} check merah: {head}")
-        if conflict:
-            bits.append("konflik dengan " + (pr.get("base_ref") or "base"))
         return "perlu fix", " + ".join(bits)
 
     if threads or review == "CHANGES_REQUESTED":
