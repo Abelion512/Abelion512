@@ -51,7 +51,7 @@ permissions:
 # to the newest state instead of cancelling the build that is mid-deploy (a
 # cancelled build leaves the page on the previous deploy).
 concurrency:
-  group: pr-dashboard
+  group: pr-dashboard-build
   cancel-in-progress: false
 
 jobs:
