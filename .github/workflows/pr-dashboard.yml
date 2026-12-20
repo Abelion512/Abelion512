@@ -47,9 +47,12 @@ permissions:
   pages: write
   id-token: write
 
+# One running build plus one pending, never more: a burst of events collapses
+# to the newest state instead of cancelling the build that is mid-deploy (a
+# cancelled build leaves the page on the previous deploy).
 concurrency:
   group: pr-dashboard
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
