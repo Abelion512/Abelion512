@@ -22,10 +22,10 @@ from pathlib import Path
 OWNER = os.environ.get("DASHBOARD_OWNER", "Abelion512")
 TOKEN = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
 REPO_TOKEN = os.environ.get("GITHUB_TOKEN") or ""
-LOOP_LOG = HERE / "loop-log.json"
 API = "https://api.github.com"
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "dist"
+LOOP_LOG = HERE / "loop-log.json"
 
 # A cancelled run is concurrency, not a defect: never report it as red.
 FAILING = {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR", "STALE"}
