@@ -1,0 +1,62 @@
+name: PR dashboard token alarm
+
+# The dashboard reads every repo through the DASHBOARD_TOKEN secret. When that
+# token dies GitHub still lets the page build, so the page looks fine while it
+# only sees this repo. That is how it broke on 2026-12-27 and stayed broken
+# until someone opened the page. This workflow turns that silent failure into
+# one open issue, and closes the issue again once the token is accepted.
+
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  alarm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check DASHBOARD_TOKEN and raise or close the alarm
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+        run: |
+          set -u
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $DASHBOARD_TOKEN" \
+            https://api.github.com/user)
+          echo "DASHBOARD_TOKEN: HTTP $code"
+          open_issue=$(gh issue list --state open \
+            --search 'in:title DASHBOARD_TOKEN mati' \
+            --json number --jq '.[0].number // empty')
+
+          if [ "$code" = "200" ]; then
+            if [ -n "$open_issue" ]; then
+              gh issue close "$open_issue" \
+                --comment "Token diterima GitHub lagi ($(date -u +%FT%TZ)). Dashboard memindai semua repo."
+            else
+              echo "token ok, tidak ada alarm terbuka"
+            fi
+            exit 0
+          fi
+
+          if [ -n "$open_issue" ]; then
+            echo "alarm sudah terbuka di issue #$open_issue"
+            exit 1
+          fi
+
+          printf '%s\n' \
+            "Dashboard PR cuma memindai repo ini karena GitHub menolak \`DASHBOARD_TOKEN\` (HTTP $code)." \
+            "" \
+            "Halaman tetap dibangun, jadi kelihatannya hidup padahal isinya kosong. Selama issue ini terbuka, angka di https://abelion512.github.io/Abelion512/ tidak lengkap." \
+            "" \
+            "Perbaikan: isi ulang secret \`DASHBOARD_TOKEN\` (Settings -> Secrets and variables -> Actions) dengan PAT yang masih hidup. Scope yang cukup: \`public_repo\` untuk baca repo publik, tambah \`repo\` kalau loop juga harus update branch." \
+            "" \
+            "Issue ini ditutup otomatis begitu token diterima lagi." > /tmp/body.md
+          gh issue create \
+            --title "DASHBOARD_TOKEN mati - dashboard PR cuma lihat repo ini" \
+            --body-file /tmp/body.md
+          exit 1
