@@ -7,6 +7,24 @@ waiting time. Writes dist/feed.json and dist/index.html.
 
 Auth: GH_TOKEN (a token that can read the repos). Without it the run falls
 back to the workflow token, which only sees the dashboard repo itself.
+
+Two-tier collection, so a 5-minute rebuild fits GitHub's 5,000 GraphQL
+points/hour budget. The old single query cost 104 points for a repo with
+8 PRs (13 points per PR: a 100-context rollup and a 100-thread list for
+every PR on every run). Four rebuilds in 15 minutes drained the budget and
+the feed came back with "API rate limit exceeded" and missing PRs.
+
+  * Every run: one light query per repo (list fields only, 2 points per
+    repo, 19 points for all nine repos).
+  * Checks and threads: refreshed for PRs whose head SHA or updatedAt
+    moved, for PRs the previous feed has no detail for, and for every PR
+    once every DETAIL_TTL_MIN minutes (default 30). A refresh is one query
+    per PR (1 point), not a repo-wide re-read.
+
+The previous feed is the cache: it is fetched from the published site (no
+API points) and its per-PR detail is carried forward. `details_full_at` in
+the feed records when the last full detail pass happened, so the state
+survives between runs without an Actions cache.
 """
 
 from __future__ import annotations
@@ -16,7 +34,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 OWNER = os.environ.get("DASHBOARD_OWNER", "Abelion512")
@@ -26,6 +44,10 @@ API = "https://api.github.com"
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "dist"
 LOOP_LOG = HERE / "loop-log.json"
+FEED_URL = os.environ.get("DASHBOARD_FEED_URL", "https://abelion512.github.io/Abelion512/feed.json")
+DETAIL_TTL_MIN = int(os.environ.get("DASHBOARD_DETAIL_TTL_MIN", "30"))
+# Safety valve: never spend more than this many detail queries in one run.
+DETAIL_BUDGET = int(os.environ.get("DASHBOARD_DETAIL_BUDGET", "40"))
 
 # A cancelled run is concurrency, not a defect: never report it as red.
 FAILING = {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR", "STALE"}
@@ -42,7 +64,7 @@ query {
 }
 """
 
-PRS_QUERY = """
+LIGHT_QUERY = """
 query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     nameWithOwner
@@ -62,27 +84,48 @@ query($owner: String!, $name: String!) {
         baseRefName
         author { login }
         labels(first: 20) { nodes { name } }
-        reviewThreads(first: 100) {
-          totalCount
-          nodes {
-            isResolved
-            path
-            comments(first: 1) { nodes { author { login } bodyText } }
-          }
-        }
         commits(last: 1) {
           nodes {
             commit {
               oid
               committedDate
-              statusCheckRollup {
-                state
-                contexts(first: 100) {
-                  nodes {
-                    __typename
-                    ... on CheckRun { name status conclusion detailsUrl startedAt completedAt }
-                    ... on StatusContext { context state targetUrl createdAt }
-                  }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"""
+
+DETAIL_QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      number
+      mergeable
+      mergeStateStatus
+      reviewDecision
+      reviewThreads(first: 100) {
+        totalCount
+        nodes {
+          isResolved
+          path
+          comments(first: 1) { nodes { author { login } bodyText } }
+        }
+      }
+      commits(last: 1) {
+        nodes {
+          commit {
+            oid
+            committedDate
+            statusCheckRollup {
+              state
+              contexts(first: 100) {
+                nodes {
+                  __typename
+                  ... on CheckRun { name status conclusion detailsUrl startedAt completedAt }
+                  ... on StatusContext { context state targetUrl createdAt }
                 }
               }
             }
@@ -189,9 +232,33 @@ def read_threads(pr: dict) -> tuple[int, int, list]:
     return len(open_threads), total, open_threads
 
 
-def shape_pr(repo: str, pr: dict, now: datetime) -> dict:
-    failing, pending, passing = read_checks(pr)
-    unresolved, total_threads, open_threads = read_threads(pr)
+def detail_fields(source: dict) -> tuple[list, list, int, int, int, list]:
+    """Pull (failing, pending, passing, unresolved, total, threads) out of a PR node.
+
+    `source` is a DETAIL_QUERY pullRequest node; the old single query returned
+    the same commits/reviewThreads shape, so it works there too.
+    """
+    failing, pending, passing = read_checks(source)
+    unresolved, total_threads, open_threads = read_threads(source)
+    return failing, pending, passing, unresolved, total_threads, open_threads
+
+
+def cached_detail(entry: dict | None):
+    """Detail carried forward from the previous feed, or None when it has none."""
+    if not entry or not entry.get("detail_at"):
+        return None
+    return (
+        entry.get("failing_checks") or [],
+        entry.get("pending_checks") or [],
+        entry.get("passing_checks") or 0,
+        entry.get("unresolved_threads") or 0,
+        entry.get("total_threads") or 0,
+        entry.get("threads") or [],
+    )
+
+
+def shape_pr(repo: str, pr: dict, now: datetime, detail: tuple) -> dict:
+    failing, pending, passing, unresolved, total_threads, open_threads = detail
     mergeable = (pr.get("mergeable") or "").upper()
     state = (pr.get("mergeStateStatus") or "").upper()
     review = (pr.get("reviewDecision") or "").upper()
@@ -248,6 +315,21 @@ def shape_pr(repo: str, pr: dict, now: datetime) -> dict:
     }
 
 
+def head_sha(pr: dict) -> str:
+    commits = (pr.get("commits") or {}).get("nodes") or []
+    return commits[0]["commit"].get("oid") if commits else ""
+
+
+def fetch_previous() -> dict:
+    """The last published feed, used as the detail cache. Costs no API points."""
+    try:
+        req = urllib.request.Request(FEED_URL, headers={"User-Agent": "pr-dashboard"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.loads(resp.read().decode())
+    except Exception:
+        return {}
+
+
 def collect(now: datetime) -> dict:
     data, errors = graphql(REPOS_QUERY, {})
     viewer = (data.get("viewer") or {})
@@ -272,8 +354,15 @@ def collect(now: datetime) -> dict:
         "errors": [str(e.get("message")) for e in errors],
     }
 
+    prev = fetch_previous()
+    prev_prs = {(p.get("repo"), p.get("number")): p for p in (prev.get("prs") or [])}
+    prev_full_at = parse_ts(prev.get("details_full_at"))
+    full_detail = prev_full_at is None or (now - prev_full_at) >= timedelta(minutes=DETAIL_TTL_MIN)
+    detail_used = 0
+    stamp = now.isoformat().replace("+00:00", "Z")
+
     for repo in repos:
-        data, errs = graphql(PRS_QUERY, {"owner": OWNER, "name": repo})
+        data, errs = graphql(LIGHT_QUERY, {"owner": OWNER, "name": repo})
         entry = {"name": repo, "url": f"https://github.com/{OWNER}/{repo}", "errors": []}
         if errs:
             entry["errors"] = [str(e.get("message")) for e in errs]
@@ -283,12 +372,58 @@ def collect(now: datetime) -> dict:
         prs = ((data.get("repository") or {}).get("pullRequests") or {})
         nodes = prs.get("nodes") or []
         entry["open_prs"] = len(nodes)
-        shaped = [shape_pr(repo, pr, now) for pr in nodes]
+        shaped = []
+        for pr in nodes:
+            key = (repo, pr.get("number"))
+            cached = prev_prs.get(key)
+            detail = cached_detail(cached)
+            stale = (
+                detail is None
+                or full_detail
+                or (cached or {}).get("head_sha") != head_sha(pr)
+                or (cached or {}).get("updated_at") != pr.get("updatedAt")
+            )
+            detail_stamp = (cached or {}).get("detail_at") or ""
+            if stale and detail_used < DETAIL_BUDGET:
+                detail_used += 1
+                ddata, derrs = graphql(
+                    DETAIL_QUERY,
+                    {"owner": OWNER, "name": repo, "number": pr.get("number")},
+                )
+                node = ((ddata.get("repository") or {}).get("pullRequest")) or {}
+                if derrs or not node:
+                    entry["errors"].extend(str(e.get("message")) for e in derrs)
+                else:
+                    detail = detail_fields(node)
+                    detail_stamp = stamp
+                    # GitHub has already computed the merge state; the detail
+                    # node is fresher than the list value.
+                    if node.get("mergeable"):
+                        pr["mergeable"] = node.get("mergeable")
+                    if node.get("mergeStateStatus"):
+                        pr["mergeStateStatus"] = node.get("mergeStateStatus")
+                    if node.get("reviewDecision"):
+                        pr["reviewDecision"] = node.get("reviewDecision")
+            if detail is None:
+                detail = ([], [], 0, 0, 0, [])
+                entry["errors"].append(
+                    f"PR #{pr.get('number')}: detail belum ke-refresh, nunggu run berikutnya"
+                )
+            item = shape_pr(repo, pr, now, detail)
+            item["detail_at"] = detail_stamp or stamp
+            shaped.append(item)
         entry["failing"] = sum(1 for p in shaped if p["failing_checks"])
         entry["threads"] = sum(p["unresolved_threads"] for p in shaped)
         entry["conflicts"] = sum(1 for p in shaped if "rebase" in p["needs"])
         feed["repos"].append(entry)
         feed["prs"].extend(shaped)
+
+    feed["details_full_at"] = (
+        stamp
+        if full_detail and detail_used < DETAIL_BUDGET
+        else (prev.get("details_full_at") or stamp)
+    )
+    feed["detail_prs"] = detail_used
 
     feed["prs"].sort(key=lambda p: (-(p["age_hours"] or 0), p["repo"], p["number"]))
     for pr in feed["prs"]:
